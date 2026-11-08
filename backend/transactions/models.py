@@ -77,7 +77,23 @@ class Reconciliation(models.Model):
             )
             .exclude(pk=self.pk)
         )
-        if overlapping.exists():
+        latest = (
+            Reconciliation.objects.filter(
+                account=self.account,
+                is_active=True,
+                status=self.Status.COMPLETED,
+            )
+            .exclude(pk=self.pk)
+            .order_by("-completed_at", "-id")
+            .first()
+        )
+        for rec in overlapping:
+            if (
+                latest is not None
+                and rec.pk == latest.pk
+                and self.period_start_date == rec.period_end_date
+            ):
+                continue
             raise ValidationError(
                 "An active reconciliation session already exists for an overlapping period."
             )

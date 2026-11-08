@@ -86,6 +86,11 @@ def _periods_overlap(start1: date, end1: date, start2: date, end2: date) -> bool
     return start1 <= end2 and start2 <= end1
 
 
+def _is_same_day_continuation(previous_end: date | None, period_start: date) -> bool:
+    """True when the new period starts on the last closed day (same-day leftover rows)."""
+    return previous_end is not None and period_start == previous_end
+
+
 def validate_no_overlapping_active_session(
     account: Account,
     period_start: date,
@@ -93,13 +98,26 @@ def validate_no_overlapping_active_session(
     *,
     exclude_pk: int | None = None,
 ) -> None:
+    """Reject a new period that covers dates already closed — except same-day continuation.
+
+    Setup keeps the floor on the last reconciled day when unreconciled rows land that
+    same day (Plaid sync after close). That is not a second session for an interior
+    overlap; it continues from the close date.
+    """
+    latest = last_completed_reconciliation(account)
     qs = _active_completed_qs(account).filter(
         period_start_date__lte=period_end,
         period_end_date__gte=period_start,
     )
     if exclude_pk is not None:
         qs = qs.exclude(pk=exclude_pk)
-    if qs.exists():
+    for rec in qs:
+        if (
+            latest is not None
+            and rec.pk == latest.pk
+            and _is_same_day_continuation(rec.period_end_date, period_start)
+        ):
+            continue
         raise ValueError(
             "An active reconciliation session already exists for an overlapping period."
         )

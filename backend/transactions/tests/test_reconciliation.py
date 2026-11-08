@@ -648,6 +648,57 @@ def test_overlapping_active_sessions_rejected(account, user):
         )
 
 
+def test_same_day_continuation_is_not_an_overlapping_session(account, user):
+    """Leftover rows on the close date may start the next session on that same day."""
+    first = post_transaction(
+        user=user,
+        account_id=account.pk,
+        date=date(2026, 8, 17),
+        payee="Checked in first session",
+        amount=Decimal("-10.00"),
+    )
+    complete_reconciliation(
+        account=account,
+        user=user,
+        bank_current_balance=Decimal("990.00"),
+        checked_transaction_ids=[first.pk],
+        period_start=date(2026, 8, 17),
+        period_end=date(2026, 8, 17),
+    )
+    leftover = post_transaction(
+        user=user,
+        account_id=account.pk,
+        date=date(2026, 8, 17),
+        payee="Arrived after close",
+        amount=Decimal("-5.00"),
+    )
+    later = post_transaction(
+        user=user,
+        account_id=account.pk,
+        date=date(2026, 8, 19),
+        payee="Later",
+        amount=Decimal("-2.00"),
+    )
+    validate_no_overlapping_active_session(
+        account,
+        date(2026, 8, 17),
+        date(2026, 9, 1),
+    )
+    rec = complete_reconciliation(
+        account=account,
+        user=user,
+        bank_current_balance=Decimal("983.00"),
+        checked_transaction_ids=[leftover.pk, later.pk],
+        period_start=date(2026, 8, 17),
+        period_end=date(2026, 9, 1),
+    )
+    leftover.refresh_from_db()
+    later.refresh_from_db()
+    assert rec.period_start_date == date(2026, 8, 17)
+    assert leftover.reconciled is True
+    assert later.reconciled is True
+
+
 def test_latest_session_and_next_period_start(account, user):
     t1 = post_transaction(
         user=user,
