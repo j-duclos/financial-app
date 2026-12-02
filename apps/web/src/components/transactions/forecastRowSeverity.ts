@@ -15,20 +15,20 @@ export function forecastRowSeverityClasses(params: {
 }): ForecastRowSeverityClasses {
   const { balance, rowDate, minimumBuffer, isCredit } = params;
 
-  let backgroundClass = "bg-white";
-  let hoverClass = "hover:bg-gray-50/80";
+  let backgroundClass = "bg-[#F3FAFB]";
+  let hoverClass = "hover:bg-[#E7F4F6]";
 
   if (!isCredit) {
     if (balance < -0.005) {
       backgroundClass = severityTokens("critical").rowTintClass || "bg-red-50";
       hoverClass = "hover:bg-red-100/60";
     } else if (minimumBuffer != null && minimumBuffer > 0 && balance < minimumBuffer) {
-      backgroundClass = severityTokens("at_risk").rowTintClass || "bg-amber-50/80";
-      hoverClass = "hover:bg-amber-100/60";
+      backgroundClass = "bg-amber-100/90";
+      hoverClass = "hover:bg-amber-200/70";
     }
   }
 
-  const borderClass = "border-b border-gray-100";
+  const borderClass = "border-b border-[#D5EBEE]";
 
   return { backgroundClass, hoverClass, borderClass };
 }
@@ -44,7 +44,7 @@ export function unmatchedScheduleRowClasses(
   };
   if (!base) return highlight;
   const keepSeverityBg =
-    base.backgroundClass !== "bg-white" &&
+    (base.backgroundClass.includes("red-") || base.backgroundClass.includes("amber-100")) &&
     !base.backgroundClass.includes("sky");
   return {
     backgroundClass: keepSeverityBg ? base.backgroundClass : highlight.backgroundClass,

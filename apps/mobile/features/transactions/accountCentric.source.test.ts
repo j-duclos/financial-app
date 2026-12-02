@@ -90,6 +90,7 @@ describe("account-centric transactions screen", () => {
   it("does not repeat account name on each transaction row", () => {
     expect(rowCard).not.toMatch(/showAccount/);
     expect(rowCard).not.toMatch(/accountName/);
+    expect(rowCard).toMatch(/TransactionStatusIcons/);
   });
 
   it("colors transfer outflows red like other expenses, not neutral black", () => {

@@ -16,4 +16,13 @@ describe("reconcileSourceTooltip", () => {
     expect(reconcileSourceTooltip("PLAID", "  ")).toBe("Imported transaction");
     expect(reconcileSourceTooltip("PLAID", null)).toBe("Imported transaction");
   });
+
+  it("treats ACTUAL rows with a Plaid id as imported", () => {
+    expect(
+      reconcileSourceTooltip("ACTUAL", "Chase", { plaidTransactionId: "pl-1" })
+    ).toBe("Imported from Chase via Plaid");
+    expect(
+      reconcileSourceTooltip("ACTUAL", null, { importMatchStatus: "matched" })
+    ).toBe("Imported transaction");
+  });
 });

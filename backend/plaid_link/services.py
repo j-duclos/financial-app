@@ -864,6 +864,39 @@ def reconcile_linked_account_ids_with_plaid(plaid_item: PlaidItem, client, acces
             break
 
 
+def _delete_unreconciled_for_plaid_removed(
+    tid: str,
+    *,
+    account_ids: list[int] | None = None,
+) -> bool:
+    """
+    Plaid ``removed`` means the bank no longer has this transaction_id — typically a
+    pending hold that dropped without posting, or a voided/cancelled posting.
+
+    Unreconciled local rows are deleted. Reconciled rows stay (already on a closed statement).
+    """
+    from transactions.services.posting import delete_transaction_respecting_partner_ledger
+
+    qs = Transaction.objects.filter(plaid_transaction_id=str(tid))
+    if account_ids is not None:
+        qs = qs.filter(account_id__in=account_ids)
+    local = qs.first()
+    if local is None:
+        return False
+    if local.reconciled:
+        logger.info(
+            "Plaid removed txn id=%s — keeping reconciled local row",
+            tid,
+        )
+        return False
+    logger.info(
+        "Plaid removed txn id=%s — deleting unreconciled local row (dropped hold or void)",
+        tid,
+    )
+    delete_transaction_respecting_partner_ledger(local)
+    return True
+
+
 def sync_transactions_for_item(plaid_item: PlaidItem, *, liabilities_force: bool = False) -> dict[str, int]:
     """
     Ask Plaid to refresh transaction data when supported, then run /transactions/sync
@@ -911,12 +944,11 @@ def sync_transactions_for_item(plaid_item: PlaidItem, *, liabilities_force: bool
                 tid = txn.get("transaction_id") if isinstance(txn, dict) else None
                 if not tid:
                     continue
-                if Transaction.objects.filter(plaid_transaction_id=str(tid)).exists():
-                    logger.info(
-                        "Plaid removed txn id=%s — keeping local row (Plaid imports are never deleted)",
-                        tid,
-                    )
-                continue
+                if _delete_unreconciled_for_plaid_removed(
+                    str(tid),
+                    account_ids=list(account_by_pk.keys()),
+                ):
+                    removed += 1
 
             for txn in list(data.get("added") or []) + list(data.get("modified") or []):
                 if not isinstance(txn, dict):

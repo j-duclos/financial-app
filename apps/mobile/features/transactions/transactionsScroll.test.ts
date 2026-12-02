@@ -59,8 +59,7 @@ describe("Transactions section chrome", () => {
   it("renders distinct Recent, Pending, and Upcoming headers", () => {
     expect(item).toMatch(/section-pending/);
     expect(item).toMatch(/section-upcoming/);
-    expect(item).toMatch(/warningBg/);
-    expect(item).toMatch(/tintMuted/);
+    expect(item).toMatch(/const \{ headerBackgroundColor, accentColor, headerForegroundColor \} = ledgerSectionColors/);
     expect(item).toMatch(/Forecast/);
     expect(item).toMatch(/item\.title\.toUpperCase\(\)/);
   });

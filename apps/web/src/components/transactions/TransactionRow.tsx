@@ -3,7 +3,7 @@ import type { TimelineRow, Transaction } from "@budget-app/shared";
 import TransactionContextMenu from "./TransactionContextMenu";
 import TransactionStatusIcons from "./TransactionStatusIcons";
 import { categoryLabel, creditBalanceColorClass, formatDateDisplay, isPlannedScheduledTimelineRow, isPlannedScheduledTransaction } from "./transactionsLedgerUtils";
-import { LEDGER_TABLE_GRID } from "./ledgerTableLayout";
+import { LEDGER_SECTION_SURFACE, LEDGER_TABLE_GRID } from "./ledgerTableLayout";
 import { resolveTransactionKind } from "./transactionKindUtils";
 import type { ForecastRowSeverityClasses } from "./forecastRowSeverity";
 
@@ -201,7 +201,7 @@ export default function TransactionRow({
     ? "bg-blue-100 hover:bg-blue-100 border-b border-blue-200"
     : rowSurface
       ? `${rowSurface.backgroundClass} ${rowSurface.hoverClass} ${rowSurface.borderClass}`
-      : "bg-white hover:bg-gray-50/80 border-b border-gray-100";
+      : LEDGER_SECTION_SURFACE[variant].row;
 
   return (
     <article

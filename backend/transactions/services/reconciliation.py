@@ -1129,6 +1129,9 @@ def serialize_session_detail(rec: Reconciliation) -> dict[str, Any]:
             "amount": str(entry.transaction.amount),
             "reconciled_balance": str(entry.reconciled_balance) if entry.reconciled_balance is not None else None,
             "source": entry.transaction.source,
+            "plaid_transaction_id": (entry.transaction.plaid_transaction_id or "").strip() or None,
+            "import_match_status": entry.transaction.import_match_status,
+            "rule_id": entry.transaction.rule_id,
         }
         for entry in entries
     ]

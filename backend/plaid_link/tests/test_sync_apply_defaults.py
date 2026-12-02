@@ -7,7 +7,10 @@ from django.test import TestCase
 
 from accounts.models import Account
 from core.models import Household, HouseholdMembership
-from plaid_link.services import _apply_plaid_defaults_to_existing
+from plaid_link.services import (
+    _apply_plaid_defaults_to_existing,
+    _delete_unreconciled_for_plaid_removed,
+)
 from transactions.models import Transaction, TransactionMatch
 
 User = get_user_model()
@@ -93,3 +96,56 @@ class TestApplyPlaidDefaultsToExisting(TestCase):
         }
         _apply_plaid_defaults_to_existing(imported, defaults)
         self.assertEqual(imported.import_match_status, Transaction.ImportMatchStatus.UNMATCHED)
+
+
+class TestPlaidRemovedDeletesDroppedHolds(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="u_plaid_removed", password="p1")
+        self.h = Household.objects.create(name="H1")
+        HouseholdMembership.objects.create(
+            household=self.h, user=self.user, role=HouseholdMembership.Role.OWNER
+        )
+        self.acc = Account.objects.create(
+            household=self.h,
+            account_type=Account.AccountType.CHECKING,
+            name="Checking",
+            currency="USD",
+        )
+
+    def test_deletes_unreconciled_pending_hold(self):
+        hold = Transaction.objects.create(
+            account=self.acc,
+            date=date(2026, 10, 31),
+            payee="Paypal Pay in 4",
+            amount=Decimal("-79.29"),
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="hold-payin4",
+            is_pending=True,
+            status=Transaction.Status.PLANNED,
+            cleared=False,
+        )
+        self.assertTrue(
+            _delete_unreconciled_for_plaid_removed(
+                "hold-payin4", account_ids=[self.acc.pk]
+            )
+        )
+        self.assertFalse(Transaction.objects.filter(pk=hold.pk).exists())
+
+    def test_keeps_reconciled_row(self):
+        posted = Transaction.objects.create(
+            account=self.acc,
+            date=date(2026, 10, 15),
+            payee="Grocery",
+            amount=Decimal("-12.00"),
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="posted-keep",
+            reconciled=True,
+            status=Transaction.Status.CLEARED,
+            cleared=True,
+        )
+        self.assertFalse(
+            _delete_unreconciled_for_plaid_removed(
+                "posted-keep", account_ids=[self.acc.pk]
+            )
+        )
+        self.assertTrue(Transaction.objects.filter(pk=posted.pk).exists())

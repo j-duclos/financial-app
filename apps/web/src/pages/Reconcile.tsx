@@ -878,6 +878,9 @@ export default function Reconcile() {
                           <TransactionStatusIcons
                             reconciled={t.reconciled}
                             txnSource={t.source}
+                            importMatchStatus={t.import_match_status}
+                            plaidTransactionId={t.plaid_transaction_id}
+                            ruleId={t.rule_id}
                             transactionId={t.id}
                             type={t.direction}
                             direction={t.direction}
@@ -886,7 +889,10 @@ export default function Reconcile() {
                             readOnly={t.source === "INTEREST"}
                             hasTransferDestination={isTransferCategoryName(t.category ?? undefined)}
                             labelOverrides={{
-                              plaid: reconcileSourceTooltip(t.source, selectedAccount?.institution),
+                              plaid: reconcileSourceTooltip(t.source, selectedAccount?.institution, {
+                                plaidTransactionId: t.plaid_transaction_id,
+                                importMatchStatus: t.import_match_status,
+                              }),
                               manual: "Manual transaction",
                               rule: "Scheduled automation",
                             }}

@@ -4,6 +4,7 @@ import { isImportMatchStatusMatched } from "@budget-app/shared";
 import TransactionRow, { timelineRowToData } from "./TransactionRow";
 import {
   COLLAPSED_LEDGER_ROWS,
+  LEDGER_SECTION_SURFACE,
   LedgerColumnHeader,
   LedgerSectionHeader,
 } from "./ledgerTableLayout";
@@ -54,18 +55,18 @@ export default function PendingExpectedSection({
   if (displayable.length === 0 || hiddenByPast) return null;
 
   return (
-    <section className="flex-none shrink-0 border-t-4 border-blue-300 bg-blue-50/30">
-      <div className="sticky top-0 z-10 shrink-0 bg-blue-50 border-b border-blue-200">
+    <section className={`flex-none shrink-0 border-t-4 border-[#0A2540] ${LEDGER_SECTION_SURFACE.expected.section}`}>
+      <div className="sticky top-0 z-10 shrink-0 bg-[#0A2540] border-b border-[#0A2540]">
         <LedgerSectionHeader
           title="Pending Transactions"
           subtitle="Scheduled items due now but not confirmed by bank import or manual posting"
           expanded
           onToggleExpanded={() => {}}
           tone="entry"
-          className="border-b-0 text-blue-900"
+          className="border-b-0 text-white"
         />
         <LedgerColumnHeader
-          className="bg-blue-50/80 border-blue-100"
+          className={LEDGER_SECTION_SURFACE.expected.columns}
           selectAllChecked={false}
           selectAllIndeterminate={false}
           selectAllDisabled
@@ -74,7 +75,7 @@ export default function PendingExpectedSection({
       </div>
 
       <div
-        className="ledger-scroll overflow-y-auto overscroll-y-contain bg-white"
+        className={`ledger-scroll overflow-y-auto overscroll-y-contain ${LEDGER_SECTION_SURFACE.expected.body}`}
         style={{ maxHeight: compactScrollHeight }}
       >
         {displayable.map((row, index) => {

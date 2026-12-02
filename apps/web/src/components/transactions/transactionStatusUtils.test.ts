@@ -45,6 +45,18 @@ describe("resolveTransactionStatusIcons", () => {
     ).toEqual(["manual"]);
   });
 
+  it("uses the imported icon for ACTUAL rows with a Plaid id, not pencil or transfer", () => {
+    expect(
+      resolveTransactionStatusIcons({
+        txnSource: "ACTUAL",
+        plaidTransactionId: "pl-quiktrip-1",
+        transactionId: 3,
+        category_name: "Credit Card Payment",
+        hasTransferDestination: true,
+      })
+    ).toEqual(["plaid"]);
+  });
+
   it("shows imported icon when manual row is matched to bank", () => {
     expect(
       resolveTransactionStatusIcons({

@@ -84,14 +84,47 @@ def is_bank_imported(txn: Transaction) -> bool:
     return txn.source == Transaction.Source.PLAID
 
 
+def may_delete_bank_imported(txn: Transaction) -> bool:
+    """
+    Posted bank imports stay immutable. Dropped holds and leftover rows that never
+    made a closed statement may be removed.
+
+    Allowed when unreconciled and any of:
+    - still a pending authorization (is_pending / PLANNED)
+    - duplicate or ignored extra Plaid copy
+    - dated on or before the last completed reconcile (remaining-panel leftovers)
+    """
+    if txn.reconciled or not is_bank_imported(txn):
+        return False
+    if getattr(txn, "is_pending", False):
+        return True
+    if txn.status == Transaction.Status.PLANNED:
+        return True
+    if txn.import_match_status in (
+        Transaction.ImportMatchStatus.DUPLICATE,
+        Transaction.ImportMatchStatus.IGNORED,
+    ):
+        return True
+    account = getattr(txn, "account", None)
+    if account is not None:
+        from .reconciliation import is_import_date_locked
+
+        if is_import_date_locked(account, txn.date):
+            return True
+    return False
+
+
 def reject_if_reconciled(txn: Transaction, *, action: str = "changed") -> None:
     if txn.reconciled:
         raise ValidationError(f"Reconciled transactions cannot be {action}.")
 
 
 def reject_if_bank_imported(txn: Transaction, *, action: str = "deleted") -> None:
-    if is_bank_imported(txn):
-        raise ValidationError(f"Imported bank transactions cannot be {action}.")
+    if not is_bank_imported(txn):
+        return
+    if action == "deleted" and may_delete_bank_imported(txn):
+        return
+    raise ValidationError(f"Imported bank transactions cannot be {action}.")
 
 
 def reject_if_reconciled_bulk(txns) -> None:

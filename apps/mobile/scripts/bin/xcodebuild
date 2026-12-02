@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Expo skips -allowProvisioningUpdates when the pbxproj already has a DEVELOPMENT_TEAM.
+# xcodebuild then cannot refresh the development profile and fails with:
+#   No profiles for 'com.jduclos.flowsight' were found
+set -euo pipefail
+real=/usr/bin/xcodebuild
+if [[ " $* " == *" -scheme "* ]]; then
+  exec "$real" "$@" -allowProvisioningUpdates -allowProvisioningDeviceRegistration
+fi
+exec "$real" "$@"

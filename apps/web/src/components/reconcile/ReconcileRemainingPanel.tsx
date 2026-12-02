@@ -106,8 +106,9 @@ export default function ReconcileRemainingPanel({
           <h2 className="text-lg font-semibold text-gray-900">Review remaining transactions</h2>
           <p className="text-sm text-gray-600 mt-1">
             Reconciliation for {periodLabel} is saved. These {transactions.length} transaction
-            {transactions.length === 1 ? "" : "s"} were not on your bank statement. Delete duplicates
-            or mistakes, or edit each one individually.
+            {transactions.length === 1 ? "" : "s"} were not on your bank statement. Delete
+            duplicates, dropped bank holds that never posted, or mistakes — or edit each one
+            individually.
           </p>
         </div>
 

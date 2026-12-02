@@ -2,7 +2,28 @@ import type { Transaction, TimelineRow } from "@budget-app/shared";
 import { isImportMatchStatusMatched } from "@budget-app/shared";
 import type { FinancialTone } from "@/theme";
 
-export type TransactionStatusIcon = "reconciled" | "manual" | "rule" | "plaid" | "transfer" | "forecast";
+export type TransactionStatusIcon =
+  | "reconciled"
+  | "manual"
+  | "rule"
+  | "plaid"
+  | "transfer"
+  | "forecast";
+
+export type StatusIconFields = {
+  reconciled?: boolean | null;
+  source?: string | null;
+  txn_source?: string | null;
+  rule_id?: number | null;
+  plaid_transaction_id?: string | null;
+  import_match_status?: string | null;
+  transaction_id?: number | null;
+  status?: string | null;
+  type?: string | null;
+  category_name?: string | null;
+  linked_transaction_id?: number | null;
+  transfer_to_account?: unknown;
+};
 
 export function isBankImportedTransaction(txn: {
   plaid_transaction_id?: string | null;
@@ -57,41 +78,89 @@ export function transactionEditLockMessage(
   return null;
 }
 
+function isTransferFields(input: StatusIconFields): boolean {
+  if (input.transfer_to_account != null || input.linked_transaction_id != null) return true;
+  const cat = input.category_name ?? "";
+  if (cat === "Transfer" || cat === "Bank Transfer" || cat === "Credit Card Payment") return true;
+  return (input.type ?? "").toLowerCase().includes("transfer");
+}
+
+export function resolveStatusIconsFromFields(input: StatusIconFields): TransactionStatusIcon[] {
+  const icons: TransactionStatusIcon[] = [];
+  if (input.reconciled) icons.push("reconciled");
+
+  const txnSrc = (input.source ?? "").toLowerCase();
+  const ledgerSrc = (input.txn_source ?? "").toLowerCase();
+  const importMatched = (input.import_match_status ?? "").toLowerCase() === "matched";
+  const fromPlaid = Boolean((input.plaid_transaction_id ?? "").trim());
+
+  if (txnSrc === "interest" || ledgerSrc === "interest") {
+    return icons;
+  }
+
+  if (txnSrc === "plaid" || ledgerSrc === "plaid" || importMatched || fromPlaid) {
+    icons.push("plaid");
+  } else if (
+    input.rule_id != null ||
+    txnSrc === "rule" ||
+    txnSrc === "one_time" ||
+    ledgerSrc === "rule"
+  ) {
+    icons.push("rule");
+  } else if (isTransferFields(input)) {
+    icons.push("transfer");
+  } else {
+    icons.push("manual");
+  }
+
+  return icons;
+}
+
 export function resolveTransactionStatusIcons(
   txn: Transaction,
   timelineRow?: TimelineRow | null
 ): TransactionStatusIcon[] {
-  const icons: TransactionStatusIcon[] = [];
-  if (txn.reconciled) icons.push("reconciled");
+  return resolveStatusIconsFromFields({
+    reconciled: txn.reconciled || timelineRow?.reconciled,
+    source: txn.source,
+    txn_source: timelineRow?.txn_source ?? timelineRow?.source,
+    rule_id: txn.rule_id ?? timelineRow?.rule_id,
+    plaid_transaction_id: txn.plaid_transaction_id ?? timelineRow?.plaid_transaction_id,
+    import_match_status: txn.import_match_status ?? timelineRow?.import_match_status,
+    transaction_id: txn.id ?? timelineRow?.transaction_id,
+    status: txn.status ?? timelineRow?.status,
+    type: timelineRow?.type,
+    category_name: txn.category?.name ?? timelineRow?.category_name,
+    linked_transaction_id: txn.linked_transaction_id,
+    transfer_to_account: txn.transfer_to_account,
+  });
+}
 
-  const txnSrc = (txn.source ?? "").toLowerCase();
-  const ledgerSrc = (timelineRow?.source ?? "").toLowerCase();
-  const importMatched = (txn.import_match_status ?? "").toLowerCase() === "matched";
-  const fromPlaid = Boolean((txn.plaid_transaction_id ?? "").trim());
-
-  if (txnSrc === "plaid" || importMatched || fromPlaid) {
-    icons.push("plaid");
-  } else if (txn.rule_id != null || txnSrc === "rule" || txnSrc === "one_time" || ledgerSrc === "rule") {
-    icons.push("rule");
-  } else if (isTransferTransaction(txn)) {
-    icons.push("transfer");
-  } else if (txnSrc === "actual" || ledgerSrc === "actual" || !txnSrc) {
-    icons.push("manual");
-  }
-
-  const status = (txn.status ?? timelineRow?.status ?? "").toUpperCase();
-  if (status === "PLANNED" || (timelineRow && !timelineRow.transaction_id && timelineRow.source === "rule")) {
-    if (!icons.includes("forecast")) icons.push("forecast");
-  }
-
-  return icons;
+export function resolveRowStatusIcons(
+  txn?: Transaction | null,
+  timelineRow?: TimelineRow | null
+): TransactionStatusIcon[] {
+  if (txn) return resolveTransactionStatusIcons(txn, timelineRow);
+  if (!timelineRow) return [];
+  return resolveStatusIconsFromFields({
+    reconciled: timelineRow.reconciled,
+    source: timelineRow.source,
+    txn_source: timelineRow.txn_source,
+    rule_id: timelineRow.rule_id,
+    plaid_transaction_id: timelineRow.plaid_transaction_id,
+    import_match_status: timelineRow.import_match_status,
+    transaction_id: timelineRow.transaction_id,
+    status: timelineRow.status,
+    type: timelineRow.type,
+    category_name: timelineRow.category_name,
+  });
 }
 
 export const STATUS_ICON_LABELS: Record<TransactionStatusIcon, string> = {
   reconciled: "Reconciled",
   manual: "Manual",
   rule: "Scheduled",
-  plaid: "Bank transaction",
+  plaid: "Imported",
   transfer: "Transfer",
   forecast: "Forecast",
 };

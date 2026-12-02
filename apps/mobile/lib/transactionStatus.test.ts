@@ -4,7 +4,10 @@ import {
   canChangeTransactionCategory,
   canDeleteTransaction,
   isBankImportedTransaction,
+  resolveRowStatusIcons,
+  resolveStatusIconsFromFields,
   resolveTransactionDetailBadges,
+  resolveTransactionStatusIcons,
 } from "@/lib/transactionStatus";
 
 describe("canDeleteTransaction", () => {
@@ -88,5 +91,55 @@ describe("resolveTransactionDetailBadges", () => {
       "2026-09-06"
     );
     expect(badges.map((b) => b.label)).toEqual(["Future"]);
+  });
+});
+
+describe("resolveStatusIconsFromFields", () => {
+  it("distinguishes imported, scheduled, and manual origins", () => {
+    expect(resolveStatusIconsFromFields({ source: "PLAID", plaid_transaction_id: "p1" })).toEqual([
+      "plaid",
+    ]);
+    expect(resolveStatusIconsFromFields({ source: "rule", rule_id: 9, status: "PLANNED" })).toEqual([
+      "rule",
+    ]);
+    expect(resolveStatusIconsFromFields({ source: "ACTUAL" })).toEqual(["manual"]);
+    expect(resolveStatusIconsFromFields({ source: "ONE_TIME", status: "PLANNED" })).toEqual(["rule"]);
+  });
+
+  it("adds reconciled alongside origin, and skips interest forecasts", () => {
+    expect(
+      resolveStatusIconsFromFields({ source: "ACTUAL", reconciled: true })
+    ).toEqual(["reconciled", "manual"]);
+    expect(resolveStatusIconsFromFields({ source: "interest" })).toEqual([]);
+  });
+});
+
+describe("resolveRowStatusIcons", () => {
+  it("reads origin from a timeline pending row without a Transaction", () => {
+    expect(
+      resolveRowStatusIcons(null, {
+        date: "2026-10-01",
+        description: "Rent",
+        account_id: 1,
+        account_name: "Checking",
+        category_id: null,
+        category_name: null,
+        amount: "-10.00",
+        type: "expense",
+        status: "PLANNED",
+        source: "rule",
+        rule_id: 3,
+        transaction_id: 8,
+        running_balance: "1.00",
+      } as import("@budget-app/shared").TimelineRow)
+    ).toEqual(["rule"]);
+  });
+
+  it("prefers the Transaction source when both are present", () => {
+    expect(
+      resolveTransactionStatusIcons(
+        txn({ id: 11, source: "PLAID", plaid_transaction_id: "abc" })
+      )
+    ).toEqual(["plaid"]);
   });
 });

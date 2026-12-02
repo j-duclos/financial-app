@@ -7,6 +7,7 @@ import TransactionRow, {
 } from "./TransactionRow";
 import {
   COLLAPSED_LEDGER_ROWS,
+  LEDGER_SECTION_SURFACE,
   LEDGER_TABLE_GRID,
   LedgerColumnHeader,
   LedgerSectionHeader,
@@ -137,7 +138,7 @@ export default function PastSection({
     minimized || !expanded ? "flex-none shrink-0" : "flex-1 min-h-0";
 
   return (
-    <section className={`flex flex-col overflow-hidden border-b-4 border-gray-300 ${sectionClass}`}>
+    <section className={`flex flex-col overflow-hidden border-b-4 border-blue-600 ${LEDGER_SECTION_SURFACE.past.section} ${sectionClass}`}>
       <LedgerSectionHeader
         title="Recent Transactions"
         expanded={showBody && expanded}
@@ -149,7 +150,7 @@ export default function PastSection({
       {showBody && (
         <>
           <LedgerColumnHeader
-            className="shrink-0"
+            className={`shrink-0 ${LEDGER_SECTION_SURFACE.past.columns}`}
             selectAllChecked={allSelected}
             selectAllIndeterminate={someSelected}
             selectAllDisabled={deletePending || selectableIds.length === 0}
@@ -157,7 +158,7 @@ export default function PastSection({
           />
           <div
             ref={scrollRef}
-            className={`ledger-scroll overflow-y-auto overscroll-y-contain border-b border-gray-100 ${
+            className={`ledger-scroll overflow-y-auto overscroll-y-contain border-b border-blue-200 ${LEDGER_SECTION_SURFACE.past.body} ${
               expanded ? "flex-1 min-h-0" : ""
             }`}
             style={
@@ -180,7 +181,7 @@ export default function PastSection({
             ) : null}
 
             {start?.type === "starting_balance" && (
-              <div className={`${LEDGER_TABLE_GRID} px-4 py-2 bg-gray-50 border-b border-gray-100 text-sm`}>
+              <div className={`${LEDGER_TABLE_GRID} px-4 py-2 bg-blue-200 border-b border-blue-300 text-sm`}>
                 <span aria-hidden />
                 <span className="text-gray-400 text-xs">—</span>
                 <span aria-hidden />

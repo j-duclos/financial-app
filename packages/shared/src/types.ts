@@ -2312,6 +2312,9 @@ export interface ReconcileTransactionRow {
   cleared: boolean;
   reconciled: boolean;
   running_balance: string | null;
+  plaid_transaction_id?: string | null;
+  import_match_status?: string | null;
+  rule_id?: number | null;
 }
 
 export interface ReconcileSetupResponse {
@@ -2393,6 +2396,9 @@ export interface ReconciliationSessionDetail extends ReconciliationSessionSummar
     amount: string;
     reconciled_balance: string | null;
     source: string;
+    plaid_transaction_id?: string | null;
+    import_match_status?: string | null;
+    rule_id?: number | null;
   }>;
 }
 

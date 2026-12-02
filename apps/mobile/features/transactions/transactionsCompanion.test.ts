@@ -120,6 +120,8 @@ describe("mobile Transactions companion list", () => {
     expect(listSource).toMatch(/rememberTransactionAccountSelection/);
     expect(listSource).toMatch(/clearTransactionFiltersPreservingAccount/);
     expect(rowSource).toMatch(/Bal \{formatCurrency\(runningBalance\)\}/);
+    expect(rowSource).toMatch(/TransactionStatusIcons/);
+    expect(rowSource).toMatch(/resolveRowStatusIcons/);
   });
 
   it("does not copy desktop amount or reconcile controls onto the toolbar", () => {

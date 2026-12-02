@@ -5,8 +5,9 @@ import type { Transaction, TimelineRow } from "@budget-app/shared";
 import { CurrencyDisplay } from "@/components/ui";
 import { useTheme } from "@/theme";
 import { formatDateDisplay } from "@/lib/dates";
-import { isTransferTransaction } from "@/lib/transactionStatus";
+import { isTransferTransaction, resolveRowStatusIcons } from "@/lib/transactionStatus";
 import { timelineTransferSubtitle, transactionTransferSubtitle } from "./transferDisplay";
+import { TransactionStatusIcons } from "./TransactionStatusIcons";
 
 type Props = {
   txn?: Transaction;
@@ -45,6 +46,7 @@ export const TransactionRowCard = memo(function TransactionRowCard({
     ? isTransferTransaction(txn)
     : Boolean(timelineRow?.type?.toLowerCase().includes("transfer"));
   const categoryLine = secondaryCategoryLabel(txn, timelineRow, isTransfer);
+  const statusIcons = resolveRowStatusIcons(txn, timelineRow);
   const transferSubtitle = txn
     ? transactionTransferSubtitle(txn)
     : timelineRow
@@ -66,8 +68,7 @@ export const TransactionRowCard = memo(function TransactionRowCard({
         paddingHorizontal: theme.spacing.lg,
         borderBottomWidth: 1,
         borderBottomColor: theme.colors.border,
-        backgroundColor:
-          statusOverride === "Pending" ? theme.colors.surfaceMuted : "transparent",
+        backgroundColor: "transparent",
       }}
     >
       <View
@@ -78,12 +79,28 @@ export const TransactionRowCard = memo(function TransactionRowCard({
           gap: 12,
         }}
       >
-        <Text
-          style={{ color: theme.colors.text, ...theme.typography.bodyStrong, flex: 1 }}
-          numberOfLines={1}
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+          }}
         >
-          {payee}
-        </Text>
+          <TransactionStatusIcons icons={statusIcons} />
+          <Text
+            style={{
+              color: theme.colors.text,
+              ...theme.typography.bodyStrong,
+              flex: 1,
+              minWidth: 0,
+            }}
+            numberOfLines={1}
+          >
+            {payee}
+          </Text>
+        </View>
         <CurrencyDisplay
           amount={amount}
           tone={direction === "INFLOW" ? "positive" : "negative"}

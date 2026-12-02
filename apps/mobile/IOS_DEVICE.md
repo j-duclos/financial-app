@@ -95,6 +95,10 @@ No Apple Team ID is stored in this repo. On your Mac:
 
 You must be signed into Xcode with an Apple ID (**Xcode → Settings → Accounts**).
 
+If `npm run ios:device:release` fails with **No profiles for `com.jduclos.flowsight`**, that is Apple signing, not app JS. Expo skips `-allowProvisioningUpdates` when the local Xcode project already has a team, so a stale or missing development profile is not refreshed. The `ios:device*` npm scripts prepend `scripts/bin` so `xcodebuild` always gets that flag.
+
+If it still fails after a retry: open `ios/*.xcworkspace`, select the **FlowSight** target → **Signing & Capabilities**, confirm **Automatically manage signing** and your team, wait until Xcode shows a managed profile, then run the npm script again.
+
 A **free / personal** team cannot sign **Associated Domains** or **Push Notifications**. Local `expo run:ios` omits those unless `APPLE_PAID_IOS_CAPABILITIES=1`. After changing that, regenerate native iOS:
 
 ```bash

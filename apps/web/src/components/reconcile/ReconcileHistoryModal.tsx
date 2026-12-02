@@ -276,6 +276,9 @@ function SessionDetailView({
                         <TransactionStatusIcons
                           reconciled
                           txnSource={t.source}
+                          importMatchStatus={t.import_match_status}
+                          plaidTransactionId={t.plaid_transaction_id}
+                          ruleId={t.rule_id}
                           transactionId={t.id}
                           type={amt >= 0 ? "INFLOW" : "OUTFLOW"}
                           direction={amt >= 0 ? "INFLOW" : "OUTFLOW"}

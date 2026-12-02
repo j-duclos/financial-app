@@ -98,3 +98,69 @@ def test_imported_transaction_cannot_be_deleted(api_client, user, account):
     assert resp.status_code == 400
     assert "Imported" in str(resp.data)
     assert Transaction.objects.filter(pk=txn.pk).exists()
+
+
+@pytest.mark.django_db
+def test_imported_pending_hold_can_be_deleted(api_client, user, account):
+    txn = Transaction.objects.create(
+        account=account,
+        date=date(2026, 10, 31),
+        payee="Paypal Pay in 4",
+        memo="POS DEBIT PYPL PAYIN4",
+        amount=Decimal("-79.29"),
+        status=Transaction.Status.PLANNED,
+        cleared=False,
+        is_pending=True,
+        source=Transaction.Source.PLAID,
+        plaid_transaction_id="txn_hold_1",
+    )
+    api_client.force_authenticate(user=user)
+    resp = api_client.delete(f"/api/transactions/{txn.pk}/")
+    assert resp.status_code == 204
+    assert not Transaction.objects.filter(pk=txn.pk).exists()
+
+
+@pytest.mark.django_db
+def test_hidden_duplicate_import_can_be_deleted_after_reconcile(api_client, user, account):
+    """Complete marks leftover Plaid rows DUPLICATE (hidden from the ledger list)."""
+    leftover = Transaction.objects.create(
+        account=account,
+        date=date(2026, 10, 31),
+        payee="Paypal Pay in 4",
+        amount=Decimal("-79.29"),
+        status=Transaction.Status.CLEARED,
+        cleared=True,
+        source=Transaction.Source.PLAID,
+        plaid_transaction_id="txn_hold_dup",
+        import_match_status=Transaction.ImportMatchStatus.UNMATCHED,
+    )
+    kept = post_transaction(
+        user=user,
+        account_id=account.pk,
+        date=date(2026, 10, 14),
+        payee="Rent",
+        amount=Decimal("-100.00"),
+    )
+    complete_reconciliation(
+        account=account,
+        user=user,
+        bank_current_balance=Decimal("900.00"),
+        checked_transaction_ids=[kept.pk],
+        period_start=date(2026, 10, 14),
+        period_end=date(2026, 11, 6),
+        as_of=date(2026, 11, 6),
+    )
+    leftover.refresh_from_db()
+    assert leftover.import_match_status == Transaction.ImportMatchStatus.DUPLICATE
+
+    api_client.force_authenticate(user=user)
+    listed = api_client.get("/api/transactions/")
+    assert listed.status_code == 200
+    payload = listed.data
+    rows = payload["results"] if isinstance(payload, dict) and "results" in payload else payload
+    ids = [row["id"] for row in rows]
+    assert leftover.pk not in ids
+
+    resp = api_client.delete(f"/api/transactions/{leftover.pk}/")
+    assert resp.status_code == 204, resp.data
+    assert not Transaction.objects.filter(pk=leftover.pk).exists()

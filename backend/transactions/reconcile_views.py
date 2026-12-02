@@ -53,6 +53,9 @@ def _serialize_reconcile_txn(txn: Transaction, running_balance: str | None) -> d
         "cleared": txn.cleared,
         "reconciled": txn.reconciled,
         "running_balance": running_balance,
+        "plaid_transaction_id": (txn.plaid_transaction_id or "").strip() or None,
+        "import_match_status": txn.import_match_status,
+        "rule_id": txn.rule_id,
     }
 
 

@@ -865,6 +865,14 @@ class TransactionViewSet(ModelViewSet):
         deleted = cleanup_orphaned_rule_materializations_for_user(request.user)
         return Response({"deleted": deleted}, status=status.HTTP_200_OK)
 
+    def destroy(self, request: Request, *args, **kwargs):
+        # Remaining-panel leftovers and dropped holds are often hidden from
+        # ledger_visible_transactions (DUPLICATE / IGNORED). Resolve by household
+        # so DELETE does not 404 with "No Transaction matches the given query."
+        instance = self._get_lifecycle_transaction(int(kwargs["pk"]))
+        self.perform_destroy(instance)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     def perform_destroy(self, instance: Transaction):
         reject_if_reconciled(instance, action="deleted")
         reject_if_bank_imported(instance, action="deleted")

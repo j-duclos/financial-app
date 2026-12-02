@@ -7,6 +7,7 @@ import TransactionRow, {
   type TransactionRowData,
 } from "./TransactionRow";
 import {
+  LEDGER_SECTION_SURFACE,
   COLLAPSED_LEDGER_ROWS,
   LedgerColumnHeader,
   LedgerSectionHeader,
@@ -136,8 +137,8 @@ export default function ForecastCardsSection({
   const sectionClass = hiddenByPast ? "flex-none shrink-0" : "flex-1 min-h-0";
 
   return (
-    <section className={`flex flex-col border-t-4 border-amber-400 min-h-0 overflow-hidden bg-white ${sectionClass}`}>
-      <div className="sticky top-0 z-10 shrink-0 bg-amber-50 border-b border-amber-200">
+    <section className={`flex flex-col border-t-4 border-[#0D9AA8] min-h-0 overflow-hidden ${LEDGER_SECTION_SURFACE.future.section} ${sectionClass}`}>
+      <div className="sticky top-0 z-10 shrink-0 bg-[#0D9AA8] border-b border-[#0D9AA8]">
         <LedgerSectionHeader
           title="Upcoming Transactions"
           subtitle={
@@ -155,7 +156,7 @@ export default function ForecastCardsSection({
         />
         {showBody && (
           <LedgerColumnHeader
-            className="bg-amber-50/80 border-amber-100"
+            className={LEDGER_SECTION_SURFACE.future.columns}
             selectAllChecked={allSelected}
             selectAllIndeterminate={someSelected}
             selectAllDisabled={deletePending || selectableIds.length === 0}
@@ -174,10 +175,10 @@ export default function ForecastCardsSection({
       {showBody && (
         <>
           {forecastRows.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-amber-800 text-center">No future transactions in this time range.</p>
+            <p className="px-4 py-6 text-sm text-slate-600 text-center">No future transactions in this time range.</p>
           ) : (
             <div
-              className="ledger-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain bg-white"
+              className={`ledger-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain ${LEDGER_SECTION_SURFACE.future.body}`}
               style={{ minHeight: compactScrollHeight }}
             >
               {forecastRows.map((row, index) => {

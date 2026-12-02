@@ -6,6 +6,7 @@ import { useTheme } from "@/theme";
 import { TransactionRowCard } from "./TransactionRowCard";
 import type { TransactionListRow } from "./buildTransactionList";
 import { pendingRowHasActions } from "./pendingLedgerActions";
+import { ledgerSectionColors, type LedgerSectionTone } from "./ledgerSectionTone";
 
 type Props = {
   item: TransactionListRow;
@@ -42,28 +43,20 @@ export const TransactionListItem = memo(function TransactionListItem({
         : item.rangeKind === "upcoming"
           ? onPressUpcomingRange
           : undefined;
-    const tone =
+    const tone: LedgerSectionTone =
       item.id === "section-pending" ? "pending" : item.id === "section-upcoming" ? "upcoming" : "recent";
-    const backgroundColor =
-      tone === "pending"
-        ? theme.colors.warningBg
-        : tone === "upcoming"
-          ? theme.colors.tintMuted
-          : theme.colors.surfaceMuted;
-    const accentColor =
-      tone === "pending"
-        ? theme.colors.warning
-        : tone === "upcoming"
-          ? theme.colors.tint
-          : theme.colors.textMuted;
-    const rangeColor = tone === "recent" ? theme.colors.textSecondary : accentColor;
+    const { headerBackgroundColor, accentColor, headerForegroundColor } = ledgerSectionColors(
+      theme,
+      tone
+    );
+    const rangeColor = headerForegroundColor;
     return (
       <View
         style={{
           width: "100%",
           flexDirection: "row",
           alignItems: "stretch",
-          backgroundColor,
+          backgroundColor: headerBackgroundColor,
           borderBottomWidth: 1,
           borderBottomColor: theme.colors.border,
         }}
@@ -81,11 +74,11 @@ export const TransactionListItem = memo(function TransactionListItem({
           }}
         >
           <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.colors.text, ...theme.typography.label, letterSpacing: 0.6 }}>
+            <Text style={{ color: headerForegroundColor, ...theme.typography.label, letterSpacing: 0.6 }}>
               {item.title.toUpperCase()}
             </Text>
             {tone === "upcoming" ? (
-              <Text style={{ color: accentColor, ...theme.typography.caption, marginTop: 2 }}>
+              <Text style={{ color: headerForegroundColor, opacity: 0.85, ...theme.typography.caption, marginTop: 2 }}>
                 Forecast
               </Text>
             ) : null}
@@ -108,13 +101,18 @@ export const TransactionListItem = memo(function TransactionListItem({
     );
   }
   if (item.kind === "skeleton") {
+    const { rowBackgroundColor } = ledgerSectionColors(theme, item.section);
     return (
-      <View style={{ paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.sm }}>
+      <View style={{ paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.sm, backgroundColor: rowBackgroundColor }}>
         <SkeletonBlock lines={2} />
       </View>
     );
   }
   if (item.kind === "message") {
+    const upcomingEmpty = item.id === "upcoming-empty";
+    const { rowBackgroundColor } = upcomingEmpty
+      ? ledgerSectionColors(theme, "upcoming")
+      : { rowBackgroundColor: "transparent" };
     return (
       <Text
         style={{
@@ -122,6 +120,7 @@ export const TransactionListItem = memo(function TransactionListItem({
           ...theme.typography.caption,
           paddingHorizontal: theme.spacing.lg,
           paddingVertical: theme.spacing.sm,
+          backgroundColor: rowBackgroundColor,
         }}
       >
         {item.text}
@@ -156,8 +155,9 @@ export const TransactionListItem = memo(function TransactionListItem({
   }
   if (item.kind === "upcoming") {
     const txnId = item.row.transaction_id;
+    const { rowBackgroundColor } = ledgerSectionColors(theme, "upcoming");
     return wrapFocusHighlight(
-      <Pressable onPress={() => onPressRow(item)} disabled={txnId == null}>
+      <Pressable onPress={() => onPressRow(item)} disabled={txnId == null} style={{ backgroundColor: rowBackgroundColor }}>
         <TransactionRowCard
           timelineRow={item.row}
           runningBalance={item.runningBalance}
@@ -169,12 +169,13 @@ export const TransactionListItem = memo(function TransactionListItem({
   if (item.kind === "pending") {
     const txnId = item.row.transaction_id;
     const showPendingActions = Boolean(onPressPendingActions) && pendingRowHasActions(item.row);
+    const { rowBackgroundColor } = ledgerSectionColors(theme, "pending");
     return wrapFocusHighlight(
       <View
         style={{
           flexDirection: "row",
           alignItems: "stretch",
-          backgroundColor: theme.colors.surfaceMuted,
+          backgroundColor: rowBackgroundColor,
         }}
       >
         <Pressable style={{ flex: 1 }} onPress={() => onPressRow(item)} disabled={txnId == null}>
@@ -196,8 +197,9 @@ export const TransactionListItem = memo(function TransactionListItem({
       </View>
     );
   }
+  const { rowBackgroundColor } = ledgerSectionColors(theme, "recent");
   return wrapFocusHighlight(
-    <Pressable onPress={() => onPressRow(item)}>
+    <Pressable onPress={() => onPressRow(item)} style={{ backgroundColor: rowBackgroundColor }}>
       <TransactionRowCard txn={item.txn} runningBalance={item.runningBalance} />
     </Pressable>
   );

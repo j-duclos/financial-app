@@ -1375,6 +1375,29 @@ def test_reconcile_setup_uses_imported_description_when_memo_empty(auth_client, 
     assert row["memo"] == "AFTERPAY 185-52896014 CA 07/28"
 
 
+def test_reconcile_row_payload_includes_import_fields_for_status_icons(account, user):
+    txn = post_transaction(
+        user=user,
+        account_id=account.pk,
+        date=timezone.localdate(),
+        payee="QuikTrip",
+        amount=Decimal("-6.74"),
+    )
+    Transaction.objects.filter(pk=txn.pk).update(
+        source=Transaction.Source.ACTUAL,
+        plaid_transaction_id="pl-quiktrip-1",
+        import_match_status=Transaction.ImportMatchStatus.NONE,
+    )
+    txn.refresh_from_db()
+    from transactions.reconcile_views import _serialize_reconcile_txn
+
+    row = _serialize_reconcile_txn(txn, "1000.00")
+    assert row["source"] == Transaction.Source.ACTUAL
+    assert row["plaid_transaction_id"] == "pl-quiktrip-1"
+    assert row["import_match_status"] == Transaction.ImportMatchStatus.NONE
+    assert row["rule_id"] is None
+
+
 def test_complete_uses_decimal_cents_not_float(account, user):
     t1 = post_transaction(
         user=user,

@@ -69,6 +69,8 @@ describe("Reconcile page", () => {
 
   it("labels source icons from known transaction data", () => {
     expect(reconcileSource).toMatch(/reconcileSourceTooltip/);
+    expect(reconcileSource).toMatch(/plaidTransactionId=\{t\.plaid_transaction_id\}/);
+    expect(reconcileSource).toMatch(/importMatchStatus=\{t\.import_match_status\}/);
     expect(reconcileSource).toMatch(/labelOverrides/);
     expect(reconcileSource).toMatch(/selectedAccount\?\.institution/);
   });

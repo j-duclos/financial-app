@@ -36,10 +36,32 @@ type SectionHeaderProps = {
 };
 
 const toneStyles = {
-  past: { header: "bg-gray-100 border-gray-200 text-gray-700", section: "border-gray-300" },
-  entry: { header: "bg-blue-50 border-blue-200 text-blue-900", section: "border-blue-400" },
-  forecast: { header: "bg-amber-50 border-amber-200 text-amber-900", section: "border-amber-400" },
+  past: { header: "bg-blue-200 border-blue-300 text-blue-950", section: "border-blue-600" },
+  entry: { header: "bg-[#0A2540] border-[#0A2540] text-white", section: "border-[#0A2540]" },
+  forecast: { header: "bg-[#0D9AA8] border-[#0D9AA8] text-white", section: "border-[#0D9AA8]" },
 };
+
+/** Headers keep identity color; rows are a much lighter wash. */
+export const LEDGER_SECTION_SURFACE = {
+  past: {
+    section: "bg-blue-50",
+    body: "bg-blue-50",
+    columns: "bg-blue-50 border-blue-100",
+    row: "bg-blue-50 hover:bg-blue-100/60 border-b border-blue-100",
+  },
+  expected: {
+    section: "bg-[#F4F6F8]",
+    body: "bg-[#F4F6F8]",
+    columns: "bg-[#EEF2F6] border-slate-200",
+    row: "bg-[#F4F6F8] hover:bg-slate-100/80 border-b border-slate-100",
+  },
+  future: {
+    section: "bg-[#F3FAFB]",
+    body: "bg-[#F3FAFB]",
+    columns: "bg-[#E7F4F6] border-[#D5EBEE]",
+    row: "bg-[#F3FAFB] hover:bg-[#E7F4F6] border-b border-[#D5EBEE]",
+  },
+} as const;
 
 export function LedgerSectionHeader({
   title,
@@ -120,7 +142,7 @@ export function LedgerColumnHeader({
   const amountLabel = centered ? "text-center" : "text-right";
   return (
     <div
-      className={`${LEDGER_TABLE_GRID} px-4 py-1.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide border-b border-gray-100 bg-white ${className}`}
+      className={`${LEDGER_TABLE_GRID} px-4 py-1.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide border-b ${className}`}
     >
       {onSelectAllChange ? (
         <span className="flex justify-center">
