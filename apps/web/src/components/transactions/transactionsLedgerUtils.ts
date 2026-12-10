@@ -703,6 +703,53 @@ export function resolveLedgerOpening(
   return ledgerOpeningBalance(startingBalanceFromAccount, false);
 }
 
+/**
+ * Posted ledger balance from the account API, or null when the payload has no balance.
+ * Used so an empty Recent list cannot fall back to the pre-reconcile starting balance.
+ */
+export function accountPostedBalanceOrNull(
+  account: {
+    available_balance?: string | null;
+    balance?: string | null;
+    balance_owed?: string | null;
+    current_balance?: string | null;
+    forecast_summary?: { current_balance?: string | null } | null;
+  },
+  isCredit: boolean
+): number | null {
+  const raw = isCredit
+    ? account.balance ??
+      account.forecast_summary?.current_balance ??
+      account.balance_owed ??
+      account.current_balance
+    : account.available_balance ??
+      account.balance ??
+      account.forecast_summary?.current_balance;
+  if (raw == null || String(raw).trim() === "") return null;
+  const n = accountLedgerDisplayBalance(account, isCredit);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Opening shown in Recent when nothing on the ledger explains a gap.
+ * An older starting balance is allowed only when a past or pending row is visible
+ * with it; otherwise the single figure is the current posted balance.
+ */
+export function openingWhenNoVisibleBalance(
+  opening: number,
+  options: {
+    hasVisiblePastBalance: boolean;
+    hasPending: boolean;
+    postedCurrentBalance: number | null;
+  }
+): number {
+  if (options.hasVisiblePastBalance || options.hasPending) return opening;
+  if (options.postedCurrentBalance == null || !Number.isFinite(options.postedCurrentBalance)) {
+    return opening;
+  }
+  return options.postedCurrentBalance;
+}
+
 /** Current balance from account API fields (list/retrieve with ?balance=true). */
 export function accountLedgerDisplayBalance(
   account: {
@@ -864,6 +911,11 @@ export function buildLedgerRowsFromPastAndUpcomingTimeline(
      * are not reapplied on top of pastOpeningOverride.
      */
     checkpointPeriodEnd?: string | null;
+    /**
+     * Account posted balance. When Recent has no balance-bearing row, this
+     * replaces an older opening so the old starting balance is not the only number.
+     */
+    postedCurrentBalance?: number | null;
   }
 ): LedgerRow[] {
   const pastSource =
@@ -880,12 +932,10 @@ export function buildLedgerRowsFromPastAndUpcomingTimeline(
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const configuredOpening = ledgerOpeningBalance(openingBalance, isCredit);
-  const start =
+  const checkpointOpening =
     options?.pastOpeningOverride != null && Number.isFinite(options.pastOpeningOverride)
       ? hideReconciledOpeningBalance(options.pastOpeningOverride, isCredit)!
       : configuredOpening;
-
-  const rows: LedgerRow[] = [{ type: "starting_balance", balance: start }];
 
   const checkpointPeriodEnd = options?.checkpointPeriodEnd ?? null;
   const pastLedgerRows: LedgerRow[] = [];
@@ -894,13 +944,6 @@ export function buildLedgerRowsFromPastAndUpcomingTimeline(
     const balance = sealed ? null : transactionPostedLedgerBalance(txn);
     pastLedgerRows.push({ type: "transaction", txn, balance });
   }
-  rows.push(...pastLedgerRows);
-
-  const todayBalance =
-    options?.todayBalanceOverride != null && Number.isFinite(options.todayBalanceOverride)
-      ? options.todayBalanceOverride
-      : lastFiniteLedgerBalance(pastLedgerRows) ?? start;
-  rows.push({ type: "today_balance", balance: todayBalance });
 
   const visibleTimeline = upcomingTimeline.filter((r) =>
     isFinanciallyActiveTimelineRow(r, upcomingTimeline)
@@ -911,6 +954,24 @@ export function buildLedgerRowsFromPastAndUpcomingTimeline(
   const future = visibleTimeline
     .filter((r) => isForecastTimelineRow(r, today))
     .sort(compareTimelineRows);
+
+  const start = openingWhenNoVisibleBalance(checkpointOpening, {
+    hasVisiblePastBalance: pastLedgerRows.some((row) => row.balance != null),
+    hasPending: pending.length > 0,
+    postedCurrentBalance: options?.postedCurrentBalance ?? null,
+  });
+
+  const rows: LedgerRow[] = [{ type: "starting_balance", balance: start }];
+  rows.push(...pastLedgerRows);
+
+  const replacedStaleOpening = start !== checkpointOpening;
+  const todayBalance =
+    !replacedStaleOpening &&
+    options?.todayBalanceOverride != null &&
+    Number.isFinite(options.todayBalanceOverride)
+      ? options.todayBalanceOverride
+      : lastFiniteLedgerBalance(pastLedgerRows) ?? start;
+  rows.push({ type: "today_balance", balance: todayBalance });
 
   for (const r of pending) {
     rows.push({

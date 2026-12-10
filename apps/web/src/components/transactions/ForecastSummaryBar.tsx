@@ -82,6 +82,15 @@ export default function ForecastSummaryBar({
         <span aria-hidden className="text-[10px] leading-none">
           ▸
         </span>
+        <span>Current Balance</span>
+        <span
+          className={`font-semibold tabular-nums ${creditBalanceColorClass(isCredit, currentBalance)}`}
+        >
+          {loading ? "…" : fmtBal(currentBalance)}
+        </span>
+        <span aria-hidden className="text-slate-400">
+          ·
+        </span>
         Forecast summary
         {loading ? (
           <span className="text-[10px] text-slate-500 tabular-nums">…</span>

@@ -1150,11 +1150,11 @@ class TimelineView(APIView):
                 cached = get_cached_timeline_response(cache_key)
             if cached is not None:
                 need_engine = include_engine_shadow or client_balance_walk
-                need_past = (
-                    exclude_reconciled_past
-                    and account_id is not None
-                    and "past_opening_balance" not in cached
-                )
+                # Always recompute. A cached past_opening_balance is the
+                # pre-checkpoint opening and must not outlive a completed
+                # reconciliation (the forecast cache key does not change
+                # unless household financial_revision is bumped).
+                need_past = exclude_reconciled_past and account_id is not None
                 snapshots: dict = {}
                 if need_engine or need_past:
                     ids = (
@@ -1365,7 +1365,13 @@ class TimelineView(APIView):
                     f"rows={len(rows)} accounts={account_count} account_id={account_id}"
                 )
 
-            cache_payload = payload
+            # Statement checkpoint is loaded per request. Do not persist it on
+            # the forecast payload, or a later reconcile keeps the old opening.
+            cache_payload = (
+                {k: v for k, v in payload.items() if k != "past_opening_balance"}
+                if "past_opening_balance" in payload
+                else payload
+            )
             payload = _prepare_timeline_engine_payload(
                 payload,
                 include_engine_shadow=include_engine_shadow,

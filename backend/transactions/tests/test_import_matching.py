@@ -375,6 +375,118 @@ class ManualPlaidMergeTests(TestCase):
         reasons = [d["reason"] for d in explain_import_candidate_exclusions(expected)]
         self.assertIn("marked_duplicate", reasons)
 
+    def test_lou_income_and_louis_zelle_are_one_deposit(self):
+        """'Lou' is the same deposit as a Zelle from Louis Accardo — one ledger row."""
+        manual = self._manual(
+            payee="Lou",
+            amount=Decimal("500.00"),
+            date=date(2026, 12, 1),
+        )
+        created = _create_plaid_sync_transaction(
+            account_pk=self.acc.id,
+            pid="pl-zelle-lou",
+            defaults=self._plaid_defaults(
+                date=date(2026, 12, 1),
+                posted_date=date(2026, 12, 1),
+                payee="Zelle payment from LOUIS ACCARDO WFCT22YFFSRG",
+                imported_description="Zelle payment from LOUIS ACCARDO WFCT22YFFSRG",
+                amount=Decimal("500.00"),
+                plaid_transaction_id="pl-zelle-lou",
+            ),
+        )
+        self.assertEqual(created.pk, manual.pk)
+        visible = list(
+            ledger_visible_transactions(
+                Transaction.objects.filter(account=self.acc, amount=Decimal("500.00"))
+            )
+        )
+        self.assertEqual([row.pk for row in visible], [manual.pk])
+        manual.refresh_from_db()
+        self.assertEqual(manual.plaid_transaction_id, "pl-zelle-lou")
+
+    def test_materialized_louis_zelle_merges_into_lou_income(self):
+        """A bank row already flipped to ACTUAL must still absorb into the Lou income."""
+        from transactions.services.matching import rematch_unmatched_manual_actuals
+
+        manual = self._manual(
+            payee="Lou",
+            amount=Decimal("500.00"),
+            date=date(2026, 12, 1),
+        )
+        bank = Transaction.objects.create(
+            account=self.acc,
+            date=date(2026, 12, 1),
+            payee="Zelle payment from LOUIS ACCARDO WFCT22YFFSRG",
+            amount=Decimal("500.00"),
+            source=Transaction.Source.ACTUAL,
+            plaid_transaction_id="pl-zelle-lou-mat",
+            imported_description="Zelle payment from LOUIS ACCARDO WFCT22YFFSRG",
+            import_match_status=Transaction.ImportMatchStatus.NONE,
+            cleared=True,
+            status=Transaction.Status.CLEARED,
+        )
+        transfer_cat, _created = Category.objects.get_or_create(
+            household=self.h,
+            name="Bank Transfer",
+            category_type=Category.CategoryType.EXPENSE,
+        )
+        bank.category = transfer_cat
+        bank.save(update_fields=["category", "updated_at"])
+
+        self.assertEqual(rematch_unmatched_manual_actuals(account_id=self.acc.id), 1)
+        visible = list(
+            ledger_visible_transactions(
+                Transaction.objects.filter(account=self.acc, amount=Decimal("500.00"))
+            )
+        )
+        self.assertEqual([row.pk for row in visible], [manual.pk])
+        manual.refresh_from_db()
+        self.assertEqual(manual.plaid_transaction_id, "pl-zelle-lou-mat")
+        self.assertIsNone(manual.category_id)
+
+    def test_rule_named_lou_hides_behind_materialized_louis_zelle(self):
+        """Scheduled Lou income is the same deposit as the Zelle from Louis Accardo."""
+        from timeline.models import RecurringRule
+        from transactions.services.matching import try_match_rule_to_pending_imports
+
+        rule = RecurringRule.objects.create(
+            household=self.h,
+            account=self.acc,
+            name="Lou",
+            amount=Decimal("500.00"),
+            direction=RecurringRule.Direction.INCOME,
+            frequency=RecurringRule.Frequency.MONTHLY_DAY,
+            start_date=date(2026, 12, 1),
+        )
+        planned = Transaction.objects.create(
+            account=self.acc,
+            date=date(2026, 12, 1),
+            payee="Lou",
+            amount=Decimal("500.00"),
+            source=Transaction.Source.RULE,
+            status=Transaction.Status.PLANNED,
+            rule=rule,
+        )
+        bank = Transaction.objects.create(
+            account=self.acc,
+            date=date(2026, 12, 1),
+            payee="Zelle payment from LOUIS ACCARDO WFCT22YFFSRG",
+            amount=Decimal("500.00"),
+            source=Transaction.Source.ACTUAL,
+            plaid_transaction_id="pl-zelle-lou-rule",
+            imported_description="Zelle payment from LOUIS ACCARDO WFCT22YFFSRG",
+            import_match_status=Transaction.ImportMatchStatus.NONE,
+            cleared=True,
+            status=Transaction.Status.CLEARED,
+        )
+        self.assertIsNotNone(try_match_rule_to_pending_imports(planned))
+        visible = set(
+            ledger_visible_transactions(
+                Transaction.objects.filter(account=self.acc, amount=Decimal("500.00"))
+            ).values_list("pk", flat=True)
+        )
+        self.assertEqual(visible, {bank.pk})
+
     def test_plaid_txn_to_defaults_accepts_pending(self):
         defaults = _plaid_txn_to_defaults(
             {

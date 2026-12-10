@@ -196,6 +196,56 @@ def test_posted_before_pending_is_not_past_opening(user, household):
 
 
 @pytest.mark.django_db
+@override_settings(TIMELINE_CACHE_ENABLED=True)
+def test_cached_past_opening_is_recomputed_after_checkpoint(user, household, auth_client):
+    """A stale cached opening must not survive a later statement checkpoint."""
+    from core.timeline_cache import (
+        get_cached_timeline_response,
+        set_cached_timeline_response,
+        timeline_response_cache_key,
+    )
+
+    checking = Account.objects.create(
+        household=household,
+        account_type=Account.AccountType.CHECKING,
+        name="Checking",
+        currency="USD",
+        starting_balance=Decimal("2402.71"),
+        include_in_forecast=True,
+    )
+    today = date.today()
+    cache.clear()
+    params = _params(checking, today, 30)
+    first = auth_client.get("/api/timeline/", params)
+    assert first.status_code == 200
+    assert first.headers.get("X-Timeline-Cache") == "miss"
+    assert first.json()["past_opening_balance"] == "2402.71"
+
+    key = timeline_response_cache_key(
+        household_id=household.pk,
+        user_id=user.pk,
+        start=today,
+        end=today + timedelta(days=30),
+        account_id=checking.pk,
+        scenario_id=None,
+        as_of_date=today,
+        exclude_reconciled_past=True,
+    )
+    cached = get_cached_timeline_response(key)
+    assert cached is not None
+    assert "past_opening_balance" not in cached
+    cached["past_opening_balance"] = "2402.71"
+    set_cached_timeline_response(key, cached)
+
+    _completed_reconciliation(
+        checking, user, balance=Decimal("376.13"), period_end=today
+    )
+    second = auth_client.get("/api/timeline/", params)
+    assert second.headers.get("X-Timeline-Cache") == "hit"
+    assert second.json()["past_opening_balance"] == "376.13"
+
+
+@pytest.mark.django_db
 @override_settings(TIMELINE_CACHE_ENABLED=False)
 def test_checkpoint_past_opening_skips_sql_fallback(user, household, auth_client):
     checking = Account.objects.create(

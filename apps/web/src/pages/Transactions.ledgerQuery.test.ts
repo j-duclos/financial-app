@@ -49,6 +49,15 @@ describe("Transactions ledger history query", () => {
     expect(source).toMatch(/reconcileSetupData\?\.min_start_date/);
   });
 
+  it("prefers the live reconcile checkpoint over a cached timeline opening", () => {
+    const block = source.slice(source.indexOf("const checkpointRaw"));
+    expect(block.startsWith("const checkpointRaw")).toBe(true);
+    const prefer = block.indexOf("? checkpointRaw");
+    const fallback = block.indexOf("? timelineOpeningRaw");
+    expect(prefer).toBeGreaterThan(-1);
+    expect(fallback).toBeGreaterThan(prefer);
+  });
+
   it("requests canonical running balances in ledger order", () => {
     expect(source).toMatch(/ordering: historyOrdering/);
     expect(source).toMatch(/"-date,-id" : "date,id"/);

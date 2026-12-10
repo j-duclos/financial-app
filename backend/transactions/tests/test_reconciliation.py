@@ -133,6 +133,37 @@ class TestReconciliationCalculations:
         assert t1.reconciled_at is not None
         assert ReconciliationEntry.objects.filter(session=rec, transaction=t1).exists()
 
+    def test_completed_statement_replaces_starting_balance_as_recent_opening(
+        self, account, user, household
+    ):
+        """Hide-reconciled Recent must open at the statement, not the old starting balance."""
+        from transactions.services.reconciliation import past_ledger_opening_balance
+
+        account.starting_balance = Decimal("2402.71")
+        account.save(update_fields=["starting_balance"])
+        txn = post_transaction(
+            user=user,
+            account_id=account.pk,
+            date=timezone.localdate(),
+            payee="Cleared activity",
+            amount=Decimal("-2026.58"),
+        )
+        rev_before = household.financial_revision
+        complete_reconciliation(
+            account=account,
+            user=user,
+            bank_current_balance=Decimal("376.13"),
+            checked_transaction_ids=[txn.pk],
+            period_start=timezone.localdate(),
+            period_end=timezone.localdate(),
+        )
+        household.refresh_from_db()
+        assert household.financial_revision > rev_before
+        assert last_reconciled_balance(account) == Decimal("376.13")
+        assert past_ledger_opening_balance(account) == Decimal("376.13")
+        setup = get_setup_data(account)
+        assert Decimal(str(setup["last_reconciled_balance"])) == Decimal("376.13")
+
     def test_transaction_running_balances_are_cumulative_per_row(self, account, user):
         post_transaction(
             user=user,

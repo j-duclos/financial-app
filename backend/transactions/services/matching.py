@@ -2219,20 +2219,47 @@ def _sibling_matched_plaid_imports_for_planned(planned: Transaction) -> QuerySet
 
 
 def _best_match_for_planned(planned: Transaction) -> tuple[Optional[Transaction], int]:
+    """
+    Best unmatched bank post for this planned/manual row.
+
+    Includes imports that ``materialize_unmatched_plaid_imports`` already flipped to
+    source=ACTUAL. Those rows still carry ``plaid_transaction_id`` and still show in
+    the ledger, so a later income like "Lou" must be able to absorb
+    "Zelle payment from LOUIS ACCARDO".
+    """
     best_imp: Optional[Transaction] = None
     best_score = -1
-    for imp in _unmatched_plaid_imports_for_planned(planned).select_related("account"):
+    candidates = (
+        _unmatched_plaid_imports_for_planned(planned)
+        | _materialized_bank_imports_for_planned(planned)
+    ).distinct()
+    for imp in candidates.select_related("account"):
+        if imp.transfer_group_id:
+            continue
         if imp.amount is None or planned.amount is None:
             continue
         if abs(imp.amount - planned.amount) > AMOUNT_TOLERANCE:
             continue
         if not _plaid_ids_compatible_for_match(imp, planned):
             continue
-        sc, _parts = score_candidate(imp, planned)
+        sc, parts = score_candidate(imp, planned)
+        if parts.get("reject"):
+            continue
         if sc > best_score:
             best_score = sc
             best_imp = imp
     return best_imp, best_score
+
+
+def _restore_import_side_for_auto_match(imported: Transaction) -> Transaction | None:
+    """Flip a materialized bank row back to source=PLAID so match records can attach."""
+    restore_materialized_import_to_plaid(imported)
+    imported.refresh_from_db()
+    if imported.source != Transaction.Source.PLAID:
+        return None
+    if not (imported.plaid_transaction_id or "").strip():
+        return None
+    return imported
 
 
 def _materialized_bank_imports_for_planned(planned: Transaction) -> QuerySet[Transaction]:
@@ -2411,6 +2438,9 @@ def try_match_rule_to_pending_imports(planned: Transaction) -> Optional[Transact
     best_imp, best_score = _best_match_for_planned(planned)
     if best_imp is None or best_score < AUTO_MATCH_THRESHOLD:
         return None
+    best_imp = _restore_import_side_for_auto_match(best_imp)
+    if best_imp is None:
+        return None
 
     MatchSuggestion.objects.filter(imported_transaction=best_imp).delete()
     return _create_match_record(
@@ -2438,6 +2468,9 @@ def try_match_pending_imports_to_manual(planned: Transaction) -> Optional[Transa
 
     best_imp, best_score = _best_match_for_planned(planned)
     if best_imp is None or best_score < AUTO_MATCH_THRESHOLD:
+        return None
+    best_imp = _restore_import_side_for_auto_match(best_imp)
+    if best_imp is None:
         return None
 
     MatchSuggestion.objects.filter(imported_transaction=best_imp).delete()
@@ -2675,9 +2708,31 @@ def rematch_unmatched_manual_actuals(*, account_id: int | None = None) -> int:
         source=Transaction.Source.PLAID,
         import_match_status__in=PENDING_PLAID_IMPORT_STATUSES,
     ).exclude(plaid_transaction_id__isnull=True).exclude(plaid_transaction_id="")
+    # Imports already flipped to ACTUAL still carry the bank id and can be the same deposit.
+    materialized_imports = (
+        Transaction.objects.filter(
+            source__in=[Transaction.Source.ACTUAL, Transaction.Source.ONE_TIME],
+            scenario__isnull=True,
+            transfer_group__isnull=True,
+        )
+        .exclude(plaid_transaction_id__isnull=True)
+        .exclude(plaid_transaction_id="")
+        .exclude(
+            import_match_status__in=[
+                Transaction.ImportMatchStatus.IGNORED,
+                Transaction.ImportMatchStatus.DUPLICATE,
+            ]
+        )
+        .exclude(Exists(TransactionMatch.objects.filter(imported_transaction_id=OuterRef("pk"))))
+        .exclude(Exists(TransactionMatch.objects.filter(planned_transaction_id=OuterRef("pk"))))
+    )
     if account_id is not None:
         pending_imports = pending_imports.filter(account_id=account_id)
-    if not pending_imports.exists():
+        materialized_imports = materialized_imports.filter(account_id=account_id)
+    # Only scan when a manual row shares an amount with a bank import still waiting to merge.
+    if not pending_imports.exists() and not materialized_imports.filter(
+        amount__in=qs.values("amount")
+    ).exists():
         return 0
     matched = 0
     for planned in qs.order_by("date", "id").iterator(chunk_size=200):

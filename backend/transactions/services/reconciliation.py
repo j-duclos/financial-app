@@ -1086,6 +1086,12 @@ def complete_reconciliation(
 
     sync_reconciled_ledger_integrity(account, seal_closed_period=True)
 
+    # A clean close often changes no repair flags, so the integrity sync
+    # above does not bump the timeline cache. The Recent opening is read
+    # from that cache and would stay at the pre-reconcile starting balance.
+    from common.services.cache import invalidate_financial_cache_for_household
+
+    invalidate_financial_cache_for_household(account.household_id)
     if user is not None and getattr(user, "pk", None):
         invalidate_user_financial_cache(user.pk)
     return rec

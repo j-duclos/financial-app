@@ -6,6 +6,8 @@ import {
   creditBalanceColorClass,
   ledgerOpeningBalance,
   accountLedgerDisplayBalance,
+  accountPostedBalanceOrNull,
+  openingWhenNoVisibleBalance,
   resolveLedgerOpening,
   isForecastTimelineRow,
   isPastTimelineRow,
@@ -958,6 +960,66 @@ describe("resolveLedgerOpening", () => {
     expect(rows.find((r) => r.type === "starting_balance")?.balance).toBe(1805.3);
     const pastTxn = rows.find((r) => r.type === "transaction_from_timeline");
     expect(pastTxn?.balance).toBeCloseTo(6890.39, 2);
+  });
+});
+
+describe("openingWhenNoVisibleBalance", () => {
+  it("uses the current posted balance when no row explains the old opening", () => {
+    expect(
+      openingWhenNoVisibleBalance(2402.71, {
+        hasVisiblePastBalance: false,
+        hasPending: false,
+        postedCurrentBalance: 376.13,
+      })
+    ).toBeCloseTo(376.13, 2);
+  });
+
+  it("keeps an older opening when a past balance is visible", () => {
+    expect(
+      openingWhenNoVisibleBalance(376.13, {
+        hasVisiblePastBalance: true,
+        hasPending: false,
+        postedCurrentBalance: 200,
+      })
+    ).toBeCloseTo(376.13, 2);
+  });
+
+  it("keeps an older opening when pending rows carry the current balance", () => {
+    expect(
+      openingWhenNoVisibleBalance(376.13, {
+        hasVisiblePastBalance: false,
+        hasPending: true,
+        postedCurrentBalance: 200,
+      })
+    ).toBeCloseTo(376.13, 2);
+  });
+});
+
+describe("empty recent ledger", () => {
+  it("does not show the pre-reconcile starting balance without the current balance", () => {
+    const rows = buildLedgerRowsFromPastAndUpcomingTimeline([], [], "2026-12-09", 2402.71, false, {
+      pastOpeningOverride: 2402.71,
+      postedCurrentBalance: 376.13,
+    });
+    const sections = splitLedgerSections(rows);
+    expect(sections.past).toHaveLength(0);
+    expect(sections.pending).toHaveLength(0);
+    expect(sections.start?.balance).toBeCloseTo(376.13, 2);
+    expect(sections.today?.type).toBe("today_balance");
+    if (sections.today?.type === "today_balance") {
+      expect(sections.today.balance).toBeCloseTo(376.13, 2);
+    }
+    expect(currentBalanceFromLedgerSections(sections)).toBeCloseTo(376.13, 2);
+  });
+});
+
+describe("accountPostedBalanceOrNull", () => {
+  it("returns null when the account payload has no balance", () => {
+    expect(accountPostedBalanceOrNull({}, false)).toBeNull();
+  });
+
+  it("uses the posted balance rather than a missing field's zero", () => {
+    expect(accountPostedBalanceOrNull({ balance: "376.13" }, false)).toBeCloseTo(376.13, 2);
   });
 });
 

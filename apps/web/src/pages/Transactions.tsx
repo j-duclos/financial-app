@@ -76,6 +76,7 @@ import {
   firstNegativeFromLedgerFuture,
   isTransferCategoryName,
   accountLedgerDisplayBalance,
+  accountPostedBalanceOrNull,
   ledgerOpeningBalance,
   pastTransactionsRange,
   ledgerPastTransactionStart,
@@ -224,6 +225,11 @@ export default function Transactions() {
     staleTime: 120_000,
     refetchOnWindowFocus: false,
   });
+  // Setup heals manual/import duplicates (Lou ↔ Zelle). Refetch the ledger after that write.
+  useEffect(() => {
+    if (typeof accountId !== "number" || reconcileSetupData == null) return;
+    void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+  }, [accountId, reconcileSetupData, queryClient]);
   const pastTransactionsDateAfter = useMemo(
     () =>
       ledgerPastTransactionStart(timeFilter, hideReconciledPast, {
@@ -869,11 +875,22 @@ export default function Transactions() {
     if (!account || typeof accountId !== "number" || !accountMatchesSelection) return [];
     const today = todayStr();
     const openingBalance = ledgerOpeningBalance(account.starting_balance, isCreditAccount);
-    const pastOpeningOverrideRaw =
+    // Live statement checkpoint wins. Timeline past_opening_balance rides on
+    // the forecast cache and can stay at the pre-reconcile starting balance
+    // after a close, while the sealed rows are already hidden.
+    const checkpointRaw =
+      reconcileSetupData?.last_reconciled_balance != null
+        ? parseFloat(String(reconcileSetupData.last_reconciled_balance))
+        : null;
+    const timelineOpeningRaw =
       ledgerTimelineData?.past_opening_balance != null
-        ? parseFloat(ledgerTimelineData.past_opening_balance)
-        : reconcileSetupData?.last_reconciled_balance != null
-          ? parseFloat(reconcileSetupData.last_reconciled_balance)
+        ? parseFloat(String(ledgerTimelineData.past_opening_balance))
+        : null;
+    const pastOpeningOverrideRaw =
+      checkpointRaw != null && Number.isFinite(checkpointRaw)
+        ? checkpointRaw
+        : timelineOpeningRaw != null && Number.isFinite(timelineOpeningRaw)
+          ? timelineOpeningRaw
           : null;
     const pastOpeningOverride = hideReconciledOpeningBalance(
       pastOpeningOverrideRaw,
@@ -882,6 +899,7 @@ export default function Transactions() {
     const hasPastOpeningOverride =
       pastOpeningOverride != null && Number.isFinite(pastOpeningOverride);
     const apiBalance = accountLedgerDisplayBalance(account, isCreditAccount);
+    const postedCurrentBalance = accountPostedBalanceOrNull(account, isCreditAccount);
 
     if (hideReconciledPast && !hasPastOpeningOverride) {
       if (reconcileSetupFetching || ledgerTimelineFetching) {
@@ -897,10 +915,11 @@ export default function Transactions() {
     if (ledgerTimelineError && pastTxns.length === 0) {
       return buildLedgerRows(
         pastTxns,
-        hasPastOpeningOverride ? pastOpeningOverride! : openingBalance,
+        postedCurrentBalance ??
+          (hasPastOpeningOverride ? pastOpeningOverride! : openingBalance),
         account.currency,
         isCreditAccount,
-        apiBalance
+        postedCurrentBalance ?? apiBalance
       );
     }
 
@@ -923,6 +942,7 @@ export default function Transactions() {
         checkpointPeriodEnd: hasPastOpeningOverride
           ? reconcileSetupData?.last_reconcile_period_end ?? null
           : null,
+        postedCurrentBalance,
       }
     );
   }, [
