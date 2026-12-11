@@ -270,6 +270,7 @@ def _create_plaid_sync_transaction(
         amount=defaults["amount"],
         payee=defaults.get("payee") or "",
         imported_description=defaults.get("imported_description") or "",
+        plaid_transaction_id=pid,
     ):
         logger.info(
             "Skipping new Plaid import %s on %s for account %s — reconciled through %s",
@@ -1019,6 +1020,7 @@ def sync_transactions_for_item(plaid_item: PlaidItem, *, liabilities_force: bool
                     amount=defaults["amount"],
                     payee=defaults.get("payee") or "",
                     imported_description=defaults.get("imported_description") or "",
+                    plaid_transaction_id=pid,
                 ):
                     skipped_reconciled_period += 1
                     logger.info(

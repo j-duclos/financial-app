@@ -2459,6 +2459,21 @@ def try_match_pending_imports_to_manual(planned: Transaction) -> Optional[Transa
         return None
     if TransactionMatch.objects.filter(planned_transaction_id=planned.pk).exists():
         return None
+    # Duplicate of a charge already on the ledger stays a second row.
+    payee = (planned.payee or "").strip()
+    if (
+        payee
+        and planned.amount is not None
+        and ledger_visible_transactions(
+            Transaction.objects.filter(
+                account_id=planned.account_id,
+                date=planned.date,
+                amount=planned.amount,
+                payee=payee,
+            ).exclude(pk=planned.pk)
+        ).exists()
+    ):
+        return None
 
     best_imp, best_score = _best_match_for_planned(planned)
     if best_imp is None or best_score < AUTO_MATCH_THRESHOLD:
@@ -3011,11 +3026,19 @@ def ignore_imported_transaction(txn: Transaction) -> None:
     txn.save(update_fields=["import_match_status", "updated_at"])
 
 
+def _is_distinct_plaid_import(left_pid: str, right_pid: str) -> bool:
+    """Two non-empty different Plaid ids are two charges, even when the text matches."""
+    left = (left_pid or "").strip()
+    right = (right_pid or "").strip()
+    return bool(left and right and left != right)
+
+
 def duplicate_plaid_import_has_visible_ledger_twin(imp: Transaction) -> bool:
     """
-    True when another visible ledger row already represents this bank post.
+    True when another visible ledger row is this same bank post.
 
-    Materialized ACTUAL twins often share payee text but not plaid_transaction_id.
+    A second import with its own ``plaid_transaction_id`` is a separate charge,
+    including when amount, date, and description are identical.
     """
     pid = (imp.plaid_transaction_id or "").strip()
     if pid and ledger_visible_transactions(
@@ -3032,6 +3055,8 @@ def duplicate_plaid_import_has_visible_ledger_twin(imp: Transaction) -> bool:
             amount=imp.amount,
         ).exclude(pk=imp.pk)
     ):
+        if _is_distinct_plaid_import(pid, twin.plaid_transaction_id or ""):
+            continue
         twin_label = (twin.payee or twin.imported_description or "").strip()
         if twin_label == label:
             return True
@@ -3251,16 +3276,7 @@ def suppress_duplicate_plaid_imports_for_reconciled_transactions(
 
     suppressed = 0
     for imp in plaid_qs.select_related("account").iterator(chunk_size=200):
-        label = (imp.payee or imp.imported_description or "").strip()
-        twin_qs = Transaction.objects.filter(
-            account_id=imp.account_id,
-            reconciled=True,
-            date=imp.date,
-            amount=imp.amount,
-        ).exclude(pk=imp.pk)
-        if label:
-            twin_qs = twin_qs.filter(Q(payee=label) | Q(imported_description=label))
-        if not twin_qs.exists():
+        if not _reconciled_ledger_twin_exists(imp):
             continue
         imp.import_match_status = Transaction.ImportMatchStatus.DUPLICATE
         imp.save(update_fields=["import_match_status", "updated_at"])
@@ -3269,13 +3285,21 @@ def suppress_duplicate_plaid_imports_for_reconciled_transactions(
 
 
 def _reconciled_ledger_twin_exists(imp: Transaction) -> bool:
+    """Reconciled row for this post. A different Plaid id is a second charge."""
     label = (imp.payee or imp.imported_description or "").strip()
+    pid = (imp.plaid_transaction_id or "").strip()
     twin_qs = Transaction.objects.filter(
         account_id=imp.account_id,
         reconciled=True,
         date=imp.date,
         amount=imp.amount,
     ).exclude(pk=imp.pk)
+    if pid:
+        twin_qs = twin_qs.filter(
+            Q(plaid_transaction_id__isnull=True)
+            | Q(plaid_transaction_id="")
+            | Q(plaid_transaction_id=pid)
+        )
     if not label:
         return twin_qs.exists()
     return twin_qs.filter(Q(payee=label) | Q(imported_description=label)).exists()

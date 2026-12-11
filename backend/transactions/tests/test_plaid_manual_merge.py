@@ -1643,6 +1643,64 @@ class TestPlaidImportDeduplicationRules(TestCase):
         existing.save(update_fields=["payee", "imported_description", "updated_at"])
         self.assertEqual(Transaction.objects.filter(plaid_transaction_id="pl-same-id").count(), 1)
 
+    def test_two_exact_imported_charges_both_stay_and_duplicate_adds_another(self):
+        """Two identical -$2.35 imports are both real. Duplicating one must not collapse them."""
+        from transactions.services.matching import (
+            materialize_unmatched_plaid_imports,
+            restore_all_duplicate_plaid_imports,
+            suppress_duplicate_plaid_imports_for_reconciled_transactions,
+        )
+        from transactions.services.posting import post_transaction
+        from transactions.services.reconciliation import suppress_plaid_imports_in_locked_periods
+
+        d = date(2026, 12, 10)
+        amt = Decimal("-2.35")
+        payee = "TST* COFFEE"
+        first = Transaction.objects.create(
+            account=self.acc,
+            date=d,
+            payee=payee,
+            amount=amt,
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="pl-235-a",
+            imported_description=payee,
+            import_match_status=Transaction.ImportMatchStatus.UNMATCHED,
+        )
+        second = Transaction.objects.create(
+            account=self.acc,
+            date=d,
+            payee=payee,
+            amount=amt,
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="pl-235-b",
+            imported_description=payee,
+            import_match_status=Transaction.ImportMatchStatus.DUPLICATE,
+        )
+        restore_all_duplicate_plaid_imports(account_id=self.acc.id)
+        suppress_plaid_imports_in_locked_periods(account_id=self.acc.id)
+        suppress_duplicate_plaid_imports_for_reconciled_transactions(account_id=self.acc.id)
+        materialize_unmatched_plaid_imports(account_id=self.acc.id)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertNotEqual(first.import_match_status, Transaction.ImportMatchStatus.DUPLICATE)
+        self.assertNotEqual(second.import_match_status, Transaction.ImportMatchStatus.DUPLICATE)
+        visible = ledger_visible_transactions(
+            Transaction.objects.filter(account=self.acc, date=d, amount=amt)
+        )
+        self.assertEqual(visible.count(), 2)
+
+        post_transaction(
+            user=self.user,
+            account_id=self.acc.id,
+            date=d,
+            payee=payee,
+            amount=amt,
+        )
+        visible = ledger_visible_transactions(
+            Transaction.objects.filter(account=self.acc, date=d, amount=amt)
+        )
+        self.assertEqual(visible.count(), 3)
+
     def test_same_amount_date_description_different_ids_not_duplicate(self):
         """Test 4: identical amount/date/description but different plaid_transaction_id — both kept."""
         d = date(2026, 6, 13)

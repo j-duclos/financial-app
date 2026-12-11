@@ -22,6 +22,7 @@ from .matching import (
     match_imported_transaction,
     materialize_unmatched_plaid_imports,
     release_excess_duplicate_plaid_imports,
+    restore_all_duplicate_plaid_imports,
     rematch_unmatched_manual_actuals,
     repair_cross_merchant_wrong_matches,
     repair_mismatched_import_links,
@@ -227,15 +228,23 @@ def reconciled_post_already_on_ledger(
     *,
     payee: str = "",
     imported_description: str = "",
+    plaid_transaction_id: str = "",
 ) -> bool:
     """True when a reconciled row already is this bank post (same day, amount, and text)."""
     label = (payee or imported_description or "").strip()
+    pid = (plaid_transaction_id or "").strip()
     qs = Transaction.objects.filter(
         account=account,
         reconciled=True,
         date=txn_date,
         amount=amount,
     )
+    if pid:
+        qs = qs.filter(
+            Q(plaid_transaction_id__isnull=True)
+            | Q(plaid_transaction_id="")
+            | Q(plaid_transaction_id=pid)
+        )
     if not label:
         return qs.exists()
     return qs.filter(Q(payee=label) | Q(imported_description=label)).exists()
@@ -248,6 +257,7 @@ def plaid_import_blocked_by_reconcile(
     amount: Decimal,
     payee: str = "",
     imported_description: str = "",
+    plaid_transaction_id: str = "",
 ) -> bool:
     """
     Skip a Plaid insert only when it would replay closed history.
@@ -263,6 +273,7 @@ def plaid_import_blocked_by_reconcile(
         amount,
         payee=payee,
         imported_description=imported_description,
+        plaid_transaction_id=plaid_transaction_id,
     ):
         return False
     return True
@@ -540,6 +551,8 @@ def _load_reconcile_period_transactions(
     period_end: date,
 ) -> list[Transaction]:
     """Unreconciled rows for a reconcile period, with import healing and superseded PLANNED removed."""
+    # Put back a second identical import that was hidden as a duplicate.
+    restore_all_duplicate_plaid_imports(account_id=account.pk)
     release_excess_duplicate_plaid_imports(account_id=account.pk)
     repair_cross_merchant_wrong_matches(account_id=account.pk)
     repair_mismatched_import_links(account_id=account.pk)
