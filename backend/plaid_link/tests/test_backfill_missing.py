@@ -242,3 +242,50 @@ class TestBackfillMissingPlaidImports:
         )
         assert visible.count() == 1
         assert visible.first().pk == amazon.pk
+
+    @patch("plaid_link.services.decrypt_plaid_access_token", return_value="token")
+    @patch("plaid_link.services.get_plaid_client")
+    @patch("plaid_link.services.reconcile_linked_account_ids_with_plaid")
+    def test_sync_keeps_recent_import_dated_on_reconcile_day(
+        self, _mock_reconcile, mock_client, _mock_decrypt, plaid_item, user
+    ):
+        from django.utils import timezone
+
+        account = plaid_item.linked_accounts.first().account
+        today = timezone.localdate()
+        anchor = post_transaction(
+            user=user,
+            account_id=account.pk,
+            date=today,
+            payee="Coffee",
+            amount=Decimal("-4.00"),
+        )
+        complete_reconciliation(
+            account=account,
+            user=user,
+            bank_current_balance=Decimal("996.00"),
+            checked_transaction_ids=[anchor.pk],
+            period_start=today,
+            period_end=today,
+            as_of=today,
+        )
+        client = MagicMock()
+        mock_client.return_value = client
+        client.transactions_sync.return_value.to_dict.return_value = {
+            "added": [_exeter_txn(txn_id="pl-recent-loan", txn_date=today)],
+            "modified": [],
+            "removed": [],
+            "next_cursor": "cursor-done",
+            "has_more": False,
+        }
+        client.transactions_refresh.return_value = None
+
+        sync_transactions_for_item(plaid_item)
+        imported = Transaction.objects.filter(plaid_transaction_id="pl-recent-loan").first()
+        assert imported is not None
+        assert imported.date == today
+        assert imported.pk in set(
+            ledger_visible_transactions(Transaction.objects.filter(account=account)).values_list(
+                "pk", flat=True
+            )
+        )

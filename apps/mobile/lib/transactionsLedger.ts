@@ -116,7 +116,8 @@ export function ledgerPastTransactionStart(
       return filterStart ? maxIsoDate(filterStart, floor) : floor;
     }
     if (floor && floor < periodEnd) {
-      return filterStart ? maxIsoDate(filterStart, dayAfterClose) : dayAfterClose;
+      // Unreconciled rows before the close are not inside the checkpoint.
+      return filterStart ? maxIsoDate(filterStart, floor) : floor;
     }
     if (floor && floor > periodEnd) {
       return filterStart ? maxIsoDate(filterStart, floor) : floor;

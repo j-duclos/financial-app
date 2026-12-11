@@ -34,6 +34,8 @@ from transactions.models import Transaction, TransactionMatch
 from transactions.services.reconciliation import (
     import_locked_through_date,
     is_import_date_locked,
+    is_recent_import_date,
+    plaid_import_blocked_by_reconcile,
     suppress_plaid_imports_in_locked_periods,
 )
 from transactions.services.matching import (
@@ -244,8 +246,9 @@ def _create_plaid_sync_transaction(
     """
     Insert a new Plaid row from /transactions/sync — or merge onto a manual twin.
 
-    Hard rule: never import on or before the account's last reconciled period end.
-    Returns None when the date is locked (caller must not count it as added).
+    Older closed history is not imported again. A recent bank id is kept even when
+    its date is on or before the last reconcile, unless that post is already reconciled.
+    Returns None when the import is blocked (caller must not count it as added).
 
     Before creating a second ledger row, try high-confidence manual actual matching
     (same account/amount/direction, date ±2 days, fuzzy merchant). A unique hit updates
@@ -261,7 +264,13 @@ def _create_plaid_sync_transaction(
 
     account = Account.objects.filter(pk=account_pk).first()
     txn_date = defaults["date"]
-    if account and is_import_date_locked(account, txn_date):
+    if account and plaid_import_blocked_by_reconcile(
+        account,
+        txn_date,
+        amount=defaults["amount"],
+        payee=defaults.get("payee") or "",
+        imported_description=defaults.get("imported_description") or "",
+    ):
         logger.info(
             "Skipping new Plaid import %s on %s for account %s — reconciled through %s",
             pid,
@@ -983,7 +992,11 @@ def sync_transactions_for_item(plaid_item: PlaidItem, *, liabilities_force: bool
 
                 existing = Transaction.objects.filter(plaid_transaction_id=pid).first()
                 if existing:
-                    if account and is_import_date_locked(account, defaults["date"]):
+                    if (
+                        account
+                        and is_import_date_locked(account, defaults["date"])
+                        and not is_recent_import_date(defaults["date"])
+                    ):
                         skipped_reconciled_period += 1
                         logger.info(
                             "Skipping Plaid modify %s on %s for account %s — reconciled through %s",
@@ -999,8 +1012,14 @@ def sync_transactions_for_item(plaid_item: PlaidItem, *, liabilities_force: bool
                     _safe_match_imported_transaction(existing)
                     continue
 
-                # Hard cutoff: last reconciled period end is the latest date we ever import.
-                if account and is_import_date_locked(account, defaults["date"]):
+                # Closed history stays out. Recent ids still import — see plaid_import_blocked_by_reconcile.
+                if account and plaid_import_blocked_by_reconcile(
+                    account,
+                    defaults["date"],
+                    amount=defaults["amount"],
+                    payee=defaults.get("payee") or "",
+                    imported_description=defaults.get("imported_description") or "",
+                ):
                     skipped_reconciled_period += 1
                     logger.info(
                         "Skipping new Plaid import %s on %s for account %s — reconciled through %s",

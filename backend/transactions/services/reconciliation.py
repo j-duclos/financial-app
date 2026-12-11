@@ -134,6 +134,22 @@ def _reconcile_floor_date(account: Account, as_of: Optional[date] = None) -> dat
     as_of = _as_of_date(as_of)
     prev_end = last_reconcile_period_end(account)
     if prev_end is not None:
+        recent_start = as_of - timedelta(days=RECENT_IMPORT_LOOKBACK_DAYS)
+        earliest_recent = (
+            ledger_visible_transactions(
+                Transaction.objects.filter(
+                    account=account,
+                    reconciled=False,
+                    date__gte=recent_start,
+                    date__lte=min(prev_end, as_of),
+                )
+            )
+            .order_by("date", "id")
+            .values_list("date", flat=True)
+            .first()
+        )
+        if earliest_recent is not None:
+            return earliest_recent
         same_day_unreconciled = ledger_visible_transactions(
             Transaction.objects.filter(
                 account=account,
@@ -182,15 +198,74 @@ def import_locked_through_date(account: Account) -> date | None:
     """
     Last calendar day closed by a completed reconciliation.
 
-    Plaid sync must not create or modify imports on or before this date.
+    Older Plaid history on or before this date is not re-imported. Recent bank
+    posts are exempt — see ``is_recent_import_date``.
     """
     return last_reconcile_period_end(account)
+
+
+# Pending holds often post a few days after the statement date the user just closed.
+RECENT_IMPORT_LOOKBACK_DAYS = 14
+
+
+def is_recent_import_date(txn_date: date, *, as_of: Optional[date] = None) -> bool:
+    """True for bank posts new enough that a closed statement must not swallow them."""
+    as_of = _as_of_date(as_of)
+    return txn_date >= as_of - timedelta(days=RECENT_IMPORT_LOOKBACK_DAYS)
 
 
 def is_import_date_locked(account: Account, txn_date: date) -> bool:
     """True when txn_date falls in a reconciled-and-closed period for this account."""
     cutoff = import_locked_through_date(account)
     return cutoff is not None and txn_date <= cutoff
+
+
+def reconciled_post_already_on_ledger(
+    account: Account,
+    txn_date: date,
+    amount: Decimal,
+    *,
+    payee: str = "",
+    imported_description: str = "",
+) -> bool:
+    """True when a reconciled row already is this bank post (same day, amount, and text)."""
+    label = (payee or imported_description or "").strip()
+    qs = Transaction.objects.filter(
+        account=account,
+        reconciled=True,
+        date=txn_date,
+        amount=amount,
+    )
+    if not label:
+        return qs.exists()
+    return qs.filter(Q(payee=label) | Q(imported_description=label)).exists()
+
+
+def plaid_import_blocked_by_reconcile(
+    account: Account,
+    txn_date: date,
+    *,
+    amount: Decimal,
+    payee: str = "",
+    imported_description: str = "",
+) -> bool:
+    """
+    Skip a Plaid insert only when it would replay closed history.
+
+    A new id from the last two weeks is kept even if its bank date is on or
+    before the last reconcile, unless that exact post is already reconciled.
+    """
+    if not is_import_date_locked(account, txn_date):
+        return False
+    if is_recent_import_date(txn_date) and not reconciled_post_already_on_ledger(
+        account,
+        txn_date,
+        amount,
+        payee=payee,
+        imported_description=imported_description,
+    ):
+        return False
+    return True
 
 
 def suppress_plaid_imports_in_locked_periods(*, account_id: int | None = None) -> int:
@@ -233,6 +308,15 @@ def suppress_plaid_imports_in_locked_periods(*, account_id: int | None = None) -
             if TransactionMatch.objects.filter(imported_transaction_id=txn.pk).exists():
                 # Canonical matched import — keep visible even inside a locked window.
                 continue
+            if is_recent_import_date(txn.date):
+                from transactions.services.matching import (
+                    duplicate_plaid_import_has_visible_ledger_twin,
+                )
+
+                if not duplicate_plaid_import_has_visible_ledger_twin(txn):
+                    # Late bank post inside the closed window. Hiding it is how
+                    # recent imports disappeared after reconcile.
+                    continue
             txn.source = Transaction.Source.PLAID
             txn.import_match_status = Transaction.ImportMatchStatus.DUPLICATE
             txn.cleared = True

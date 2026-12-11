@@ -167,7 +167,8 @@ export function ledgerPastTransactionStart(
       return filterStart ? maxIsoDate(filterStart, floor) : floor;
     }
     if (floor && floor < periodEnd) {
-      return filterStart ? maxIsoDate(filterStart, dayAfterClose) : dayAfterClose;
+      // Unreconciled rows before the close are not inside the checkpoint.
+      return filterStart ? maxIsoDate(filterStart, floor) : floor;
     }
     if (floor && floor > periodEnd) {
       return filterStart ? maxIsoDate(filterStart, floor) : floor;
@@ -185,8 +186,8 @@ export function transactionAlreadyInCheckpoint(
   checkpointPeriodEnd: string | null | undefined
 ): boolean {
   if (!checkpointPeriodEnd) return false;
-  if (txn.date < checkpointPeriodEnd) return true;
-  return txn.date === checkpointPeriodEnd && Boolean(txn.reconciled);
+  if (!txn.reconciled) return false;
+  return txn.date <= checkpointPeriodEnd;
 }
 
 /**
@@ -201,9 +202,8 @@ export function filterPastTransactionsAfterReconcileClose(
 ): Transaction[] {
   if (!lastReconcilePeriodEnd) return txns;
   return txns.filter((t) => {
-    if (t.date > lastReconcilePeriodEnd) return true;
-    if (t.date < lastReconcilePeriodEnd) return false;
-    return !t.reconciled;
+    if (!t.reconciled) return true;
+    return t.date > lastReconcilePeriodEnd;
   });
 }
 

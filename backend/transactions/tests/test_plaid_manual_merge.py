@@ -1593,6 +1593,35 @@ class TestPlaidImportDeduplicationRules(TestCase):
         )
         self.assertEqual(visible.count(), 3)
 
+    def test_rule_match_does_not_delete_other_same_amount_imports(self):
+        """A matched deposit must not delete other imports of the same amount."""
+        from transactions.services.matching import _delete_redundant_plaid_siblings
+
+        d = date(2026, 6, 13)
+        amt = Decimal("-10.00")
+        anchor = Transaction.objects.create(
+            account=self.acc,
+            date=d,
+            payee="Cash App Payment John",
+            amount=amt,
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="pl-cash-john",
+            imported_description="Cash App Payment John",
+            import_match_status=Transaction.ImportMatchStatus.MATCHED,
+        )
+        other = Transaction.objects.create(
+            account=self.acc,
+            date=d,
+            payee="Cash App Payment Mike",
+            amount=amt,
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="pl-cash-mike",
+            imported_description="Cash App Payment Mike",
+            import_match_status=Transaction.ImportMatchStatus.UNMATCHED,
+        )
+        self.assertEqual(_delete_redundant_plaid_siblings(anchor), 0)
+        self.assertTrue(Transaction.objects.filter(pk=other.pk).exists())
+
     def test_same_plaid_transaction_id_updates_existing_row(self):
         """Test 3: re-importing the same plaid_transaction_id updates — no second row."""
         d = date(2026, 6, 13)

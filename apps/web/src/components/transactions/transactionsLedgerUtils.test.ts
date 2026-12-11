@@ -130,6 +130,15 @@ describe("ledgerPastTransactionStart", () => {
     expect(start).toBe(maxIsoDate(filterStart, addDaysToIsoDate(periodEnd, 1)));
   });
 
+  it("includes unreconciled rows from before the close when the floor is earlier", () => {
+    const periodEnd = "2026-06-02";
+    const start = ledgerPastTransactionStart("all", true, {
+      min_start_date: "2026-05-28",
+      last_reconcile_period_end: periodEnd,
+    });
+    expect(start).toBe("2026-05-28");
+  });
+
   it("includes same-day post-reconcile rows on period end", () => {
     const periodEnd = "2026-06-02";
     const { start: filterStart } = pastTransactionsRange("3m");
@@ -153,6 +162,16 @@ describe("filterPastTransactionsAfterReconcileClose", () => {
     expect(kept.map((t) => t.id)).toEqual([3]);
   });
 
+  it("keeps an unreconciled import dated before the close", () => {
+    const periodEnd = "2026-06-02";
+    const txns = [
+      { id: 1, date: "2026-05-30", payee: "Late post", amount: "-12.00", reconciled: false },
+      { id: 2, date: "2026-06-02", payee: "Reconciled", amount: "-4.00", reconciled: true },
+    ] as never[];
+    const kept = filterPastTransactionsAfterReconcileClose(txns, periodEnd, "2026-05-30");
+    expect(kept.map((t) => t.id)).toEqual([1]);
+  });
+
   it("keeps unreconciled same-day rows added after reconciling through that date", () => {
     const periodEnd = "2026-08-17";
     const txns = [
@@ -168,7 +187,7 @@ describe("filterPastTransactionsAfterReconcileClose", () => {
 describe("transactionAlreadyInCheckpoint", () => {
   it("treats reconciled rows on or before period end as already in the checkpoint", () => {
     expect(transactionAlreadyInCheckpoint({ date: "2026-07-27", reconciled: true }, "2026-07-27")).toBe(true);
-    expect(transactionAlreadyInCheckpoint({ date: "2026-07-26", reconciled: false }, "2026-07-27")).toBe(true);
+    expect(transactionAlreadyInCheckpoint({ date: "2026-07-26", reconciled: false }, "2026-07-27")).toBe(false);
     expect(transactionAlreadyInCheckpoint({ date: "2026-07-27", reconciled: false }, "2026-07-27")).toBe(false);
     expect(transactionAlreadyInCheckpoint({ date: "2026-07-28", reconciled: false }, "2026-07-27")).toBe(false);
   });

@@ -329,3 +329,43 @@ class TestReconciledPeriodImportLock:
         assert restore_all_duplicate_plaid_imports(account_id=account.pk) == 0
         stray.refresh_from_db()
         assert stray.import_match_status == Transaction.ImportMatchStatus.DUPLICATE
+
+    def test_suppress_keeps_recent_unreconciled_import_on_close_day(self, account, user):
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        anchor = post_transaction(
+            user=user,
+            account_id=account.pk,
+            date=today,
+            payee="Coffee",
+            amount=Decimal("-4.00"),
+        )
+        complete_reconciliation(
+            account=account,
+            user=user,
+            bank_current_balance=Decimal("996.00"),
+            checked_transaction_ids=[anchor.pk],
+            period_start=today,
+            period_end=today,
+            as_of=today,
+        )
+        late = Transaction.objects.create(
+            account=account,
+            date=today,
+            payee="GROCERY STORE 4821",
+            amount=Decimal("-18.42"),
+            source=Transaction.Source.PLAID,
+            plaid_transaction_id="plaid-recent-grocery",
+            import_match_status=Transaction.ImportMatchStatus.UNMATCHED,
+            reconciled=False,
+        )
+        assert suppress_plaid_imports_in_locked_periods(account_id=account.pk) == 0
+        late.refresh_from_db()
+        assert late.import_match_status == Transaction.ImportMatchStatus.UNMATCHED
+        visible = set(
+            ledger_visible_transactions(Transaction.objects.filter(account=account)).values_list(
+                "pk", flat=True
+            )
+        )
+        assert late.pk in visible

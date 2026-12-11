@@ -1147,20 +1147,14 @@ def mark_redundant_plaid_imports_after_match(anchor_import: Transaction) -> int:
 
 
 def _delete_redundant_plaid_siblings(anchor: Transaction) -> int:
-    """Delete unmatched Plaid siblings of ``anchor`` (same amount, ±date window)."""
-    from transactions.services.posting import _delete_transaction_cascade
+    """Do not delete other bank posts that share an amount.
 
-    removed = 0
-    for sib in _plaid_sibling_imports_qs(anchor).iterator(chunk_size=50):
-        if sib.reconciled:
-            continue
-        if TransactionMatch.objects.filter(imported_transaction_id=sib.pk).exists():
-            continue
-        TransactionMatch.objects.filter(imported_transaction_id=sib.pk).delete()
-        MatchSuggestion.objects.filter(imported_transaction_id=sib.pk).delete()
-        _delete_transaction_cascade(sib)
-        removed += 1
-    return removed
+    Distinct ``plaid_transaction_id`` values are separate imports. Deleting every
+    same-amount row in the match window removed recent deposits after one of
+    them matched a rule or transfer. The same Plaid id updates the existing row
+    at insert time.
+    """
+    return 0
 
 
 def delete_redundant_plaid_imports_for_accounts(
@@ -3053,10 +3047,11 @@ def should_restore_duplicate_plaid_import(imp: Transaction) -> bool:
         session__is_active=True,
     ).exists():
         return True
-    # Closed reconcile periods are a hard import cutoff — do not resurrect locked-date junk.
-    from transactions.services.reconciliation import is_import_date_locked
+    # Closed reconcile periods are a hard import cutoff — do not resurrect old junk.
+    # Recent posts marked DUPLICATE after a close are the missing imports.
+    from transactions.services.reconciliation import is_import_date_locked, is_recent_import_date
 
-    if is_import_date_locked(imp.account, imp.date):
+    if is_import_date_locked(imp.account, imp.date) and not is_recent_import_date(imp.date):
         return False
     return not duplicate_plaid_import_has_visible_ledger_twin(imp)
 
